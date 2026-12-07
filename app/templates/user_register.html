@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Register - OraRaksha{% endblock %}
+{% block content %}
+<div class="auth-card card">
+  <div class="card-body">
+    <div class="auth-icon"><i class="bi bi-person-plus"></i></div>
+    <h1 class="h4 text-center">Researcher registration</h1>
+    <form method="post" autocomplete="off">
+      <div class="mb-3">
+        <label class="form-label" for="uid">User id</label>
+        <input id="uid" name="username" class="form-control" value="{{ username }}" required autofocus
+               pattern="[A-Za-z0-9_.\-]{3,40}" title="3-40 letters, digits, dot, dash or underscore">
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="pw">Set password</label>
+        <input id="pw" type="password" name="password" class="form-control" required minlength="6">
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="pw2">Enter password again</label>
+        <input id="pw2" type="password" name="password2" class="form-control" required minlength="6">
+      </div>
+      <button class="btn btn-success w-100"><i class="bi bi-person-check"></i> Register</button>
+    </form>
+    <p class="text-center mt-3 mb-0 small">Already registered? <a href="{{ url_for('user_login') }}">Log in</a></p>
+  </div>
+</div>
+{% endblock %}

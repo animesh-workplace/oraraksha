@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}OraRaksha{% endblock %}
+{% block content %}
+<div class="hero">
+  <h1>OraRaksha</h1>
+  <p class="lead">Targeted Sequencing Analysis Platform</p>
+</div>
+<div class="row g-4 justify-content-center">
+  <div class="col-md-5">
+    <div class="card h-100 role-card">
+      <div class="card-body text-center">
+        <div class="role-icon"><i class="bi bi-shield-lock"></i></div>
+        <h3 class="h5">Administrator</h3>
+        <p class="text-muted">Manage researchers and review pipeline logs.</p>
+        <a class="btn btn-primary" href="{{ url_for('admin_login') }}"><i class="bi bi-box-arrow-in-right"></i> Log in</a>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-5">
+    <div class="card h-100 role-card">
+      <div class="card-body text-center">
+        <div class="role-icon"><i class="bi bi-person-workspace"></i></div>
+        <h3 class="h5">Researcher</h3>
+        <p class="text-muted">Create projects, upload sequencing data and download results.</p>
+        <a class="btn btn-success" href="{{ url_for('user_register') }}"><i class="bi bi-person-plus"></i> Register</a>
+        <a class="btn btn-primary" href="{{ url_for('user_login') }}"><i class="bi bi-box-arrow-in-right"></i> Log in</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

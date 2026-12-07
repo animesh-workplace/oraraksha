@@ -1,0 +1,14 @@
+{
+  "name": "oraraksha-desktop",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "build:ui": "cd ../frontend && bun run generate",
+    "tauri": "bunx @tauri-apps/cli",
+    "dev": "bun run build:ui && bunx @tauri-apps/cli dev",
+    "build": "bun run build:ui && bunx @tauri-apps/cli build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0"
+  }
+}

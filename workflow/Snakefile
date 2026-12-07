@@ -1,0 +1,16 @@
+"""OraRaksha Snakemake 8+ targeted sequencing pipeline."""
+import os
+
+configfile: os.path.join(workflow.basedir, "config", "default.yaml")
+
+include: "rules/common.smk"
+include: "rules/qc_trim.smk"
+include: "rules/align.smk"
+include: "rules/call_somatic.smk"
+include: "rules/call_germline.smk"
+include: "rules/annotate_report.smk"
+
+
+rule all:
+    input:
+        target_outputs(),

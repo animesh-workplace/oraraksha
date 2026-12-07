@@ -1,0 +1,18 @@
+[Unit]
+Description=OraRaksha Heavy Compute Celery Worker (Pixi + Snakemake)
+After=network-online.target oraraksha-ssh-tunnel.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=oraraksha
+Group=oraraksha
+WorkingDirectory=/opt/oraraksha/backend
+EnvironmentFile=/opt/oraraksha/.env
+Environment=PYTHONPATH=/opt/oraraksha/backend
+ExecStart=/usr/local/bin/pixi run --manifest-path /opt/oraraksha/workflow/pixi.toml -e pipeline celery -A app.worker.celery_app worker --loglevel=INFO --concurrency=1
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

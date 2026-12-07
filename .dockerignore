@@ -1,0 +1,16 @@
+.git
+.env
+.projectmem
+env
+run
+data
+resources
+install.log
+desktop
+frontend/node_modules
+frontend/.nuxt
+frontend/.output
+frontend/dist
+backend/.pytest_cache
+**/__pycache__
+**/*.pyc

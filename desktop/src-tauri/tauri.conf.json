@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OraRaksha",
+  "version": "2.0.0",
+  "identifier": "in.res.nibmg.oraraksha",
+  "build": {
+    "beforeDevCommand": "cd ../frontend && bun run generate",
+    "beforeBuildCommand": "cd ../frontend && bun run generate",
+    "frontendDist": "../../frontend/.output/public"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "OraRaksha — Targeted Sequencing Analysis",
+        "width": 1280,
+        "height": 840,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' http://127.0.0.1:* https://*; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:;"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all"
+  }
+}
