@@ -104,6 +104,7 @@ rule patient_pdf:
     shell:
         """
         set -euo pipefail
+        python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('report', '{wildcards.prefix}', 'patient_pdf', 'running')"
         mkdir -p "$(dirname "{output.pdf}")"
         python "{SCRIPTS_DIR}/report_pdf.py" \
             --final-csv "{input.final_csv}" \

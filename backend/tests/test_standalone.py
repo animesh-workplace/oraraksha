@@ -59,6 +59,12 @@ def test_standalone_verify_retention_and_previews(client, tmp_path, monkeypatch)
     assert ws.status_code == 200
     assert ws.json()["counts"]["fastqs"] == 4
 
+    # WebSocket delivers initial snapshot immediately without holding a DB pool lock
+    with client.websocket_connect(f"/oraraksha/api/projects/{pid}/ws") as ws_conn:
+        snap = ws_conn.receive_json()
+        assert snap["type"] == "snapshot"
+        assert snap["workflow_state"]["counts"]["fastqs"] == 4
+
     # FASTQ preview works through top-level symlink
     fq_prev = client.get(f"/oraraksha/api/projects/{pid}/preview/fastq", params={"path": fq_names[0], "limit": 10})
     assert fq_prev.status_code == 200, fq_prev.text
