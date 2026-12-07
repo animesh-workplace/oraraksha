@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 class StartJobRequest(BaseModel):
     mode: Literal["fresh", "resume"] = "fresh"
+    retention_policy: Literal["keep_all", "keep_final_and_bams", "final_only"] = "keep_final_and_bams"
 
 
 class JobRunSummary(BaseModel):

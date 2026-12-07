@@ -35,7 +35,7 @@ ALLOWED_UPLOAD_EXTENSIONS = {
     "txt",
 }
 BUSY_STATES = {"running", "queued", "stopping"}
-KEEP_FILES = {"samplesheet.tsv", "patients.tsv", "pipeline.log"}
+KEEP_FILES = {"samplesheet.tsv", "patients.tsv", "pipeline.log", "standalone_manifest.json"}
 INPUT_EXT = (".fastq", ".fastq.gz", ".fq", ".fq.gz", ".bed", ".vcf", ".vcf.gz")
 
 
@@ -161,10 +161,19 @@ def safe_project_file(project_dir: str, rel_path: str) -> Path | None:
         return None
     base = os.path.realpath(project_dir)
     root = os.path.realpath(settings.resolved_projects_dir())
-    candidate = os.path.realpath(os.path.join(base, rel_path))
-    if not candidate.startswith(base + os.sep) or not candidate.startswith(root + os.sep):
+    if not base.startswith(root + os.sep):
         return None
-    if os.path.basename(candidate).endswith("_annotated.hg38_subset.csv"):
+    joined = os.path.abspath(os.path.join(base, rel_path))
+    if not joined.startswith(base + os.sep):
+        return None
+    if os.path.basename(joined).endswith("_annotated.hg38_subset.csv"):
+        return None
+    # Allow top-level FASTQ symlinks created by standalone verification
+    if os.path.islink(joined) and os.path.dirname(joined) == base:
+        target = os.path.realpath(joined)
+        return Path(target) if os.path.isfile(target) else None
+    candidate = os.path.realpath(joined)
+    if not candidate.startswith(base + os.sep):
         return None
     if not os.path.isfile(candidate):
         return None

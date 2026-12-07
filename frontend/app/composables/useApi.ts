@@ -7,7 +7,7 @@ export function useApiBase(): string {
     }
     return 'http://127.0.0.1:8004/api'
   }
-  return String(config.public.apiBase || '/oraraksha/api').replace(/\/+$/, '')
+  return String(config.public.apiBase || '/api').replace(/\/+$/, '')
 }
 
 export function useAuthToken(): Ref<string | null> {

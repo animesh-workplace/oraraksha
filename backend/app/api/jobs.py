@@ -45,6 +45,7 @@ def start_project(
     db.add(run)
     proj.status = "queued"
     proj.current_stage = "queued"
+    proj.retention_policy = payload.retention_policy
     proj.error_message = None
     if payload.mode == "fresh":
         proj.progress_pct = 0
@@ -130,6 +131,8 @@ async def stream_events(pid: int, principal: CurrentUserDep, db: DbDep) -> Async
     async for msg in event_bus.subscribe(proj.id):
         if msg.get("type") == "heartbeat":
             yield ServerSentEvent(comment="keepalive")
+        elif msg.get("type") == "log":
+            yield ServerSentEvent(data=msg, event="job_log")
         else:
             yield ServerSentEvent(data=msg, event="job_event", id=str(msg.get("id", "")))
             if msg.get("state") in ("finished", "error", "stopped"):

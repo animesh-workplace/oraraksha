@@ -21,16 +21,19 @@ Replace this placeholder with a concise description of what this project does, w
 - Fixed Snakemake launch failure in read-only worker container: added writable tmpfs /home/appuser (mode=1777) in docker-compose files, added HOME/XDG cache/config/MPLCONFIGDIR writable fallback in backend/app/services/runner.py, and fixed workflow/Snakefile configfile path via...
 - Fixed FastQC v0.13.0 CLI option (-o -> --outdir) and trim_pe unbound CONDA_PREFIX adapter lookup in workflow/rules/qc_trim.smk; verified FastQC execution and full 30-job DAG dry-run in oraraksha-worker.
 - Fixed Trimmomatic 1GB default heap OOM (passing -Xmx{params.heap} directly in workflow/rules/qc_trim.smk) and ANNOVAR coding_change.pl #!/usr/bin/perl missing Pod::Usage (routing /usr/bin/perl to Pixi perl in Dockerfile.worker). Verified all 30 Snakemake jobs end-to-end on data/test_data in...
+- Built OraRaksha Standalone Local Web on branch 'standalone': install-standalone.sh (rootless Podman/Docker Compose, empty HF ORARAKSHA_RESOURCES_URL reusing local ./resources), auth-free SQLite+Snakemake backend with host-path sample sheet verification, 3-level retention cleanup, live per-stage...
 
 ## Key files
 - `workflow/rules/qc_trim.smk`
 - `/app/data/.tmp`
-- `infra/nginx/portals.d/oraraksha.conf`
 - `infra/gatus-config.yaml`
+- `infra/nginx/portals.d/oraraksha.conf`
 - `deploy/server-a/docker-compose.yml`
 - `FilePondUploader.vue`
 - `backend/app/services/runner.py`
 - `default.yaml`
+- `install-standalone.sh`
+- `Gosling.js`
 
 ## Open questions
 - None logged yet.

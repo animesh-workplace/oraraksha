@@ -16,6 +16,7 @@ from app.config import settings
 from app.db.models import JobEvent, JobRun, Project
 from app.db.session import SessionLocal
 from app.services.events import event_bus
+from app.services.standalone import apply_retention_policy
 from app.services.storage import reset_project_outputs
 
 STAGES_ORDER = ["fastqc", "multiqc", "trimming", "alignment", "qc", "calling", "annotation"]
@@ -130,6 +131,7 @@ def execute_snakemake_job(project_id: int, job_run_id: int, mode: str = "fresh")
         analysis_mode = proj.analysis_mode
         project_name = proj.name
         bed_file = proj.bed_file
+        retention_policy = proj.retention_policy or "keep_final_and_bams"
         proj.status = "running"
         proj.error_message = None
         if mode == "fresh":
@@ -147,6 +149,8 @@ def execute_snakemake_job(project_id: int, job_run_id: int, mode: str = "fresh")
         reset_project_outputs(project_dir)
 
     logfile = Path(project_dir) / "pipeline.log"
+    stage_logs_dir = Path(project_dir) / "logs"
+    stage_logs_dir.mkdir(parents=True, exist_ok=True)
     cmd = build_snakemake_command(project_dir, analysis_mode, project_name, bed_file, mode)
     _record_event(project_id, job_run_id, "fastqc", "project", "snakemake", "running", f"Starting Snakemake ({mode})")
 
@@ -186,6 +190,7 @@ def execute_snakemake_job(project_id: int, job_run_id: int, mode: str = "fresh")
     _pid_file(project_dir).write_text(str(proc.pid), encoding="utf-8")
 
     try:
+        active_stage = "fastqc"
         with open(logfile, "a", encoding="utf-8") as log_fh:
             log_fh.write(f"[{datetime.now(timezone.utc).isoformat()}] CMD: {' '.join(cmd)}\n")
             assert proc.stdout is not None
@@ -196,6 +201,8 @@ def execute_snakemake_job(project_id: int, job_run_id: int, mode: str = "fresh")
                 if stripped.startswith("ORARAKSHA_EVENT "):
                     try:
                         ev = json.loads(stripped[len("ORARAKSHA_EVENT ") :])
+                        ev_stage = "report" if ev.get("rule") == "patient_pdf" else ev.get("stage", "running")
+                        active_stage = ev_stage
                         _record_event(
                             project_id,
                             job_run_id,
@@ -207,12 +214,42 @@ def execute_snakemake_job(project_id: int, job_run_id: int, mode: str = "fresh")
                         )
                     except json.JSONDecodeError:
                         pass
+                else:
+                    if stripped.startswith("localrule ") and stripped.endswith(":"):
+                        rname = stripped[len("localrule ") : -1].strip()
+                        rule_to_stage = {
+                            "fastqc": "fastqc",
+                            "multiqc": "multiqc",
+                            "trim_pe": "trimming",
+                            "bwa_align": "alignment",
+                            "mapinsights_qc": "qc",
+                            "mutect2_paired": "calling",
+                            "mutect2_tumoronly": "calling",
+                            "germline_calling": "calling",
+                            "annovar_annotate": "annotation",
+                            "filter_and_csv": "annotation",
+                            "patient_pdf": "report",
+                        }
+                        if rname in rule_to_stage:
+                            active_stage = rule_to_stage[rname]
+                    try:
+                        with open(stage_logs_dir / f"{active_stage}.log", "a", encoding="utf-8") as sfh:
+                            sfh.write(line)
+                    except OSError:
+                        pass
+                    if stripped:
+                        event_bus.publish_sync(
+                            project_id,
+                            {"type": "log", "stage": active_stage, "line": stripped},
+                        )
             rc = proc.wait()
     finally:
         _pid_file(project_dir).unlink(missing_ok=True)
 
     stopped = stop_p.exists()
     stop_p.unlink(missing_ok=True)
+    if rc == 0 and not stopped:
+        apply_retention_policy(project_dir, retention_policy)
 
     with SessionLocal() as db:
         proj = db.get(Project, project_id)

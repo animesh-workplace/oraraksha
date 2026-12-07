@@ -1,260 +1,332 @@
 <script setup lang="ts">
-const route = useRoute()
-const router = useRouter()
-const pid = Number(route.params.id)
-const stream = useJobStream(pid)
+import type { DagEdge, DagNode } from '~/components/WorkflowLinkerGraph.vue'
 
-type StudioTab = 'stage' | 'monitor' | 'dossier'
-const activeTab = ref<StudioTab>('stage')
-const shellRef = ref<{ refreshSidebar: () => Promise<void> } | null>(null)
-
-const detail = ref<{
-  project: {
-    id: number
-    name: string
-    analysis_mode: string
-    status: string
-    current_stage: string | null
-    progress_pct: number
-    error_message: string | null
-  }
-  files: Array<{ name: string; size_mb: number }>
-  fastq_ids: string[]
-  samplesheet: { state: string; message: string }
-  outputs: Record<string, string[]>
-} | null>(null)
-
-const logLines = ref<string[]>([])
-const errorMsg = ref('')
-
-function pickDefaultTab(status: string): StudioTab {
-  const q = route.query.tab
-  if (q === 'stage' || q === 'monitor' || q === 'dossier') return q
-  if (status === 'finished') return 'dossier'
-  if (['running', 'queued', 'stopping', 'error', 'stopped'].includes(status)) return 'monitor'
-  return 'stage'
+interface WorkflowState {
+  analysis_mode: string
+  status: string
+  retention_policy: string
+  counts: { fastqs: number; samples: number; patients: number }
+  nodes: DagNode[]
+  edges: DagEdge[]
 }
 
-async function refresh(initial = false) {
-  errorMsg.value = ''
+const route = useRoute()
+const projectId = computed(() => Number(route.params.id))
+
+const project = ref<{ id: number; name: string; status: string; analysis_mode: string; error_message?: string } | null>(null)
+const wfState = ref<WorkflowState | null>(null)
+const selectedStageId = ref<string>('fastqc')
+const logScope = ref<'stage' | 'all'>('stage')
+const logLines = ref<string[]>([])
+const autoScroll = ref(true)
+const logBox = ref<HTMLElement | null>(null)
+
+const previewOpen = ref(false)
+const previewPath = ref<string | null>(null)
+const busyAction = ref(false)
+
+let es: EventSource | null = null
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
+const selectedNode = computed(() =>
+  wfState.value?.nodes.find((n) => n.id === selectedStageId.value) || wfState.value?.nodes[0] || null,
+)
+
+async function refreshState() {
+  const [p, ws] = await Promise.all([
+    apiFetch<any>(`/projects/${projectId.value}`),
+    apiFetch<WorkflowState>(`/projects/${projectId.value}/workflow-state`),
+  ])
+  project.value = p
+  wfState.value = ws
+}
+
+async function loadLogs() {
+  const target = logScope.value === 'all' ? 'all' : (selectedStageId.value || 'all')
   try {
-    detail.value = await apiFetch(`/projects/${pid}`)
-    if (initial && detail.value) {
-      activeTab.value = pickDefaultTab(detail.value.project.status)
-    }
-    const lt = await apiFetch<{ lines: string[] }>(`/projects/${pid}/log-tail`).catch(() => ({ lines: [] }))
-    logLines.value = lt.lines
-    await shellRef.value?.refreshSidebar()
-  } catch (err) {
-    errorMsg.value = err instanceof Error ? err.message : String(err)
+    const res = await apiFetch<{ lines: string[] }>(`/projects/${projectId.value}/logs/${target}`, {
+      query: { tail: 400 },
+    })
+    logLines.value = res.lines
+    scrollLogs()
+  } catch {
+    logLines.value = []
   }
+}
+
+function scrollLogs() {
+  if (!autoScroll.value) return
+  nextTick(() => {
+    if (logBox.value) logBox.value.scrollTop = logBox.value.scrollHeight
+  })
 }
 
 function connectStream() {
-  stream.start(async (update) => {
-    if (!detail.value) return
-    if (update.status) detail.value.project.status = update.status
-    if (update.current_stage) detail.value.project.current_stage = update.current_stage
-    if (typeof update.progress_pct === 'number') detail.value.project.progress_pct = update.progress_pct
-    if (update.event?.state === 'finished') {
-      await refresh(false)
-      activeTab.value = 'dossier'
-    } else if (update.event?.state === 'error' || update.event?.state === 'stopped') {
-      await refresh(false)
+  if (!import.meta.client) return
+  if (es) es.close()
+  es = new EventSource(`${useApiBase()}/projects/${projectId.value}/events`, { withCredentials: true })
+  es.addEventListener('job_event', () => {
+    refreshState()
+  })
+  es.addEventListener('job_log', (ev: MessageEvent) => {
+    try {
+      const msg = JSON.parse(ev.data) as { stage?: string; line?: string }
+      if (!msg.line) return
+      if (logScope.value === 'all' || msg.stage === selectedStageId.value) {
+        logLines.value.push(msg.line)
+        if (logLines.value.length > 800) logLines.value.splice(0, logLines.value.length - 800)
+        scrollLogs()
+      }
+    } catch {
+      // ignore malformed log chunk
     }
   })
 }
 
-async function startJob(mode: 'fresh' | 'resume') {
-  errorMsg.value = ''
+onMounted(async () => {
+  await refreshState()
+  await loadLogs()
+  connectStream()
+  pollTimer = setInterval(() => {
+    if (project.value?.status === 'running' || project.value?.status === 'queued') {
+      refreshState()
+    }
+  }, 4000)
+})
+
+onBeforeUnmount(() => {
+  if (es) es.close()
+  if (pollTimer) clearInterval(pollTimer)
+})
+
+watch([selectedStageId, logScope], () => {
+  loadLogs()
+})
+
+function openPreview(path: string) {
+  previewPath.value = path
+  previewOpen.value = true
+}
+
+async function stopRun() {
+  busyAction.value = true
   try {
-    await apiFetch(`/projects/${pid}/start`, {
-      method: 'POST',
-      body: JSON.stringify({ mode }),
-    })
-    activeTab.value = 'monitor'
-    await refresh(false)
-    connectStream()
-  } catch (err) {
-    errorMsg.value = err instanceof Error ? err.message : String(err)
+    await apiFetch(`/projects/${projectId.value}/stop`, { method: 'POST' })
+    await refreshState()
+  } finally {
+    busyAction.value = false
   }
 }
 
-async function stopJob() {
-  await apiFetch(`/projects/${pid}/stop`, { method: 'POST' })
-  await refresh(false)
+async function rerun(mode: 'fresh' | 'resume') {
+  busyAction.value = true
+  try {
+    await apiFetch(`/projects/${projectId.value}/start`, {
+      method: 'POST',
+      body: JSON.stringify({
+        mode,
+        retention_policy: wfState.value?.retention_policy || 'keep_final_and_bams',
+      }),
+    })
+    await refreshState()
+    connectStream()
+  } finally {
+    busyAction.value = false
+  }
 }
 
-async function deleteCurrentProject() {
-  if (!detail.value) return
-  if (!confirm(`Delete project "${detail.value.project.name}" and all its files?`)) return
-  await apiFetch(`/projects/${pid}`, { method: 'DELETE' })
-  await router.push('/projects')
+function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'warning' {
+  if (st === 'running') return 'info'
+  if (st === 'finished' || st === 'completed') return 'success'
+  if (st === 'error' || st === 'failed') return 'error'
+  if (st === 'queued' || st === 'stopping') return 'warning'
+  return 'neutral'
 }
-
-onMounted(async () => {
-  await refresh(true)
-  connectStream()
-})
 </script>
 
 <template>
-  <WorkbenchShell ref="shellRef" :active-project-id="pid">
-    <template #default="{ workerOnline }">
-      <div v-if="errorMsg" class="banner banner-danger" role="alert">
-        <SolarIcon name="danger-triangle-linear" :size="18" />
-        <span>{{ errorMsg }}</span>
+  <div class="space-y-6">
+    <!-- Top Run Summary Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div class="space-y-1">
+        <div class="flex items-center gap-2.5">
+          <h1 class="text-xl font-bold text-slate-900 dark:text-white">
+            {{ project?.name || `Run #${projectId}` }}
+          </h1>
+          <UBadge :color="statusColor(project?.status)" variant="subtle">
+            {{ project?.status || 'loading' }}
+          </UBadge>
+        </div>
+        <div v-if="wfState" class="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-500">
+          <span>{{ wfState.analysis_mode }}</span>
+          <span>&middot;</span>
+          <span>{{ wfState.counts.fastqs }} FASTQs</span>
+          <span>&middot;</span>
+          <span>{{ wfState.counts.samples }} Samples</span>
+          <span>&middot;</span>
+          <span>{{ wfState.counts.patients }} Patients</span>
+          <span>&middot;</span>
+          <span>Retention: {{ wfState.retention_policy }}</span>
+        </div>
       </div>
 
-      <div v-if="detail">
-        <!-- Studio Header -->
-        <div class="panel" style="margin-bottom: 1rem;">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
+      <div class="flex items-center gap-2">
+        <UButton
+          v-if="project?.status === 'running' || project?.status === 'queued'"
+          color="error"
+          variant="soft"
+          size="sm"
+          icon="i-lucide-square"
+          :loading="busyAction"
+          @click="stopRun"
+        >
+          Stop Run
+        </UButton>
+        <UButton
+          v-else
+          color="primary"
+          variant="soft"
+          size="sm"
+          icon="i-lucide-rotate-cw"
+          :loading="busyAction"
+          @click="rerun('resume')"
+        >
+          Resume
+        </UButton>
+        <UButton
+          v-if="project?.status !== 'running' && project?.status !== 'queued'"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          icon="i-lucide-refresh-cw"
+          :loading="busyAction"
+          @click="rerun('fresh')"
+        >
+          Fresh Re-run
+        </UButton>
+      </div>
+    </div>
+
+    <UAlert v-if="project?.error_message" color="error" variant="subtle" :title="project.error_message" />
+
+    <!-- Live Visual-Linker Parallel/Sequential Workflow DAG -->
+    <WorkflowLinkerGraph
+      v-if="wfState"
+      :nodes="wfState.nodes"
+      :edges="wfState.edges"
+      :selected-id="selectedStageId"
+      @select="(id) => { selectedStageId = id }"
+    />
+
+    <!-- GitHub Actions-Style Drill-Down: Stage Outputs + Live Console Logs -->
+    <div v-if="selectedNode" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Left: Sub-items & Unlocked Files -->
+      <UCard class="lg:col-span-5">
+        <template #header>
+          <div class="flex items-center justify-between gap-2">
             <div>
-              <div class="section-kicker">Cohort Studio &middot; #{{ detail.project.id }}</div>
-              <h1 class="split-heading" style="font-size: 2.15rem;">{{ detail.project.name }}</h1>
-              <div style="display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: 0.45rem;">
-                <span class="pill">{{ detail.project.analysis_mode }}</span>
-                <span
-                  class="pill"
-                  :class="detail.project.status === 'finished' ? 'pill-success' : detail.project.status === 'error' ? 'pill-danger' : 'pill-warn'"
-                >
-                  {{ detail.project.status }} &middot; {{ detail.project.progress_pct }}%
+              <div class="font-semibold text-sm">{{ selectedNode.label }}</div>
+              <div class="text-xs font-mono text-slate-500">
+                {{ selectedNode.processed_count ?? 0 }} / {{ selectedNode.total_items }} {{ selectedNode.item_unit }} processed
+                <span v-if="(selectedNode.processing_count || 0) > 0" class="text-sky-600 dark:text-sky-400">
+                  &middot; {{ selectedNode.processing_count }} processing
                 </span>
               </div>
             </div>
+            <UBadge :color="statusColor(selectedNode.status)" variant="subtle" size="xs">
+              {{ selectedNode.status }}
+            </UBadge>
+          </div>
+        </template>
 
-            <button
-              type="button"
-              class="btn btn-outline btn-sm"
-              :disabled="['running', 'queued', 'stopping'].includes(detail.project.status)"
-              @click="deleteCurrentProject"
-            >
-              <SolarIcon name="trash-bin-minimalistic-linear" :size="14" />
-              <span>Delete Cohort</span>
-            </button>
+        <div class="space-y-4">
+          <div v-if="selectedNode.items?.length">
+            <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+              Items ({{ selectedNode.item_unit }})
+            </div>
+            <div class="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+              <div
+                v-for="item in selectedNode.items"
+                :key="item.id"
+                class="flex items-center justify-between gap-2 rounded-lg border border-slate-200/70 dark:border-slate-800 px-2.5 py-1.5 font-mono text-xs"
+              >
+                <span class="truncate">{{ item.id }}</span>
+                <UBadge :color="statusColor(item.state)" variant="subtle" size="xs">{{ item.state }}</UBadge>
+              </div>
+            </div>
           </div>
 
-          <!-- 3-Phase Guided Stepper Tabs -->
-          <div class="studio-tabs" role="tablist" aria-label="Project workflow phases">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="activeTab === 'stage'"
-              class="studio-tab"
-              :class="{ active: activeTab === 'stage' }"
-              @click="activeTab = 'stage'"
-            >
-              <span class="tabular tab-num">01</span>
-              <span>Stage &amp; Pair</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="activeTab === 'monitor'"
-              class="studio-tab"
-              :class="{ active: activeTab === 'monitor' }"
-              @click="activeTab = 'monitor'"
-            >
-              <span class="tabular tab-num">02</span>
-              <span>Monitor Run</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="activeTab === 'dossier'"
-              class="studio-tab"
-              :class="{ active: activeTab === 'dossier' }"
-              @click="activeTab = 'dossier'"
-            >
-              <span class="tabular tab-num">03</span>
-              <span>Clinical Dossier</span>
-            </button>
+          <div>
+            <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+              Unlocked Files ({{ selectedNode.outputs?.length || 0 }})
+            </div>
+            <div v-if="selectedNode.outputs?.length" class="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+              <button
+                v-for="f in selectedNode.outputs"
+                :key="f"
+                type="button"
+                class="w-full flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-left text-xs font-mono hover:border-teal-500 hover:bg-teal-50/40 dark:hover:bg-teal-950/30 transition cursor-pointer"
+                @click="openPreview(f)"
+              >
+                <span class="truncate text-slate-800 dark:text-slate-100">{{ f }}</span>
+                <UBadge color="primary" variant="soft" size="xs">View</UBadge>
+              </button>
+            </div>
+            <div v-else class="text-xs text-slate-500 py-4 text-center rounded-lg border border-dashed border-slate-200 dark:border-slate-800">
+              Files unlock here automatically as this step completes.
+            </div>
           </div>
         </div>
+      </UCard>
 
-        <StageUploadStudio
-          v-if="activeTab === 'stage'"
-          :project-id="pid"
-          :analysis-mode="detail.project.analysis_mode"
-          :project-status="detail.project.status"
-          :files="detail.files"
-          :fastq-ids="detail.fastq_ids"
-          :samplesheet="detail.samplesheet"
-          :worker-online="workerOnline"
-          @refresh="refresh(false)"
-          @launch="startJob('fresh')"
-        />
+      <!-- Right: GitHub Actions Live Console Log -->
+      <UCard class="lg:col-span-7">
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="font-semibold text-sm">Live Console Log</span>
+              <div class="inline-flex rounded-md border border-slate-200 dark:border-slate-700 p-0.5">
+                <UButton
+                  size="xs"
+                  :variant="logScope === 'stage' ? 'solid' : 'ghost'"
+                  :color="logScope === 'stage' ? 'primary' : 'neutral'"
+                  @click="logScope = 'stage'"
+                >
+                  {{ selectedNode.label }}
+                </UButton>
+                <UButton
+                  size="xs"
+                  :variant="logScope === 'all' ? 'solid' : 'ghost'"
+                  :color="logScope === 'all' ? 'primary' : 'neutral'"
+                  @click="logScope = 'all'"
+                >
+                  All Logs
+                </UButton>
+              </div>
+            </div>
+            <UButton size="xs" variant="ghost" color="neutral" @click="autoScroll = !autoScroll">
+              Auto-scroll: {{ autoScroll ? 'On' : 'Off' }}
+            </UButton>
+          </div>
+        </template>
 
-        <RunMonitorStudio
-          v-else-if="activeTab === 'monitor'"
-          :project-id="pid"
-          :status="detail.project.status"
-          :current-stage="detail.project.current_stage"
-          :progress-pct="detail.project.progress_pct"
-          :error-message="detail.project.error_message"
-          :events="stream.events.value"
-          :sse-connected="stream.connected.value"
-          :log-lines="logLines"
-          @start="startJob"
-          @stop="stopJob"
-          @refresh="refresh(false)"
-        />
+        <div
+          ref="logBox"
+          class="h-[420px] overflow-y-auto rounded-lg bg-slate-950 text-slate-100 p-3.5 font-mono text-xs leading-relaxed"
+        >
+          <div v-if="!logLines.length" class="text-slate-500">Waiting for log output...</div>
+          <div v-for="(line, i) in logLines" :key="i" class="whitespace-pre-wrap break-all">
+            <span class="select-none text-slate-600 mr-3">{{ String(i + 1).padStart(4, ' ') }}</span>{{ line }}
+          </div>
+        </div>
+      </UCard>
+    </div>
 
-        <ClinicalDossierStudio
-          v-else
-          :project-id="pid"
-          :outputs="detail.outputs"
-        />
-      </div>
-    </template>
-  </WorkbenchShell>
+    <!-- 42basepairs-Style File Preview Modal -->
+    <FilePreviewModal
+      v-model:open="previewOpen"
+      :project-id="projectId"
+      :path="previewPath"
+    />
+  </div>
 </template>
-
-<style scoped>
-.studio-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.5rem;
-  margin-top: 1.15rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--border);
-}
-
-.studio-tab {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  padding: 0.65rem 0.85rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--ink-muted);
-  font-weight: 600;
-  font-size: 0.88rem;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
-}
-.studio-tab:hover {
-  background: var(--surface-well);
-  color: var(--ink);
-}
-.studio-tab.active {
-  border-color: var(--teal);
-  background: var(--teal-soft);
-  color: var(--teal-dark);
-}
-.tab-num {
-  font-size: 0.74rem;
-  padding: 0.12rem 0.42rem;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-@media (max-width: 720px) {
-  .studio-tabs {
-    grid-template-columns: 1fr;
-  }
-}
-</style>
