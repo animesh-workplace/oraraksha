@@ -1,0 +1,43 @@
+# Environment & secrets
+.env
+data/.secret_key
+
+# Runtime data & databases
+data/*.sqlite*
+data/db/*.db*
+data/projects/
+data/postgres/
+data/.tmp/
+data/nginx-cache/
+data/nginx-logs/
+data/test_data/
+
+# Frontend / Desktop / Workflow build caches
+frontend/node_modules/
+frontend/.nuxt/
+frontend/.output/
+frontend/dist/
+desktop/node_modules/
+desktop/src-tauri/target/
+workflow/.pixi/
+.pytest_cache/
+.ruff_cache/
+
+# Local micromamba environments, logs & pids
+env/
+run/
+install.log
+
+# Large reference bundles (keep README)
+resources/*
+!resources/README.txt
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# projectmem ephemeral files (keep events.jsonl tracked)
+.projectmem/watch.pid
+.projectmem/watch.log
+.projectmem/structure.json

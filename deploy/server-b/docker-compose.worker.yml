@@ -1,0 +1,49 @@
+networks:
+  oraraksha-worker-network:
+    name: oraraksha-worker-network
+    driver: bridge
+
+services:
+  worker:
+    build:
+      context: ../..
+      dockerfile: deploy/server-b/Dockerfile.worker
+      args:
+        APP_UID: "${APP_UID:-1000}"
+        APP_GID: "${APP_GID:-1000}"
+    container_name: oraraksha-worker
+    restart: unless-stopped
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    env_file:
+      - path: ../../.env
+        required: false
+    environment:
+      RUNNER_MODE: "celery"
+      DATABASE_URL: "${SERVER_B_DATABASE_URL:-postgresql+psycopg://oraraksha:CHANGE_ME_DB_PASSWORD@host.docker.internal:5432/oraraksha}"
+      REDIS_URL: "${SERVER_B_REDIS_URL:-redis://host.docker.internal:6379/0}"
+      DATA_DIR: "/app/data"
+      PROJECTS_DIR: "/app/data/projects"
+      WORKFLOW_DIR: "/app/workflow"
+      RESOURCES_DIR: "/app/resources"
+      TMPDIR: "/app/data/.tmp"
+      THREADS: "${THREADS:-8}"
+      JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-16g}"
+      CELERY_CONCURRENCY: "${CELERY_CONCURRENCY:-1}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - "../../data/projects:/app/data/projects"
+      - "../../data/.tmp:/app/data/.tmp"
+      - "../../resources:/app/resources:ro"
+    networks:
+      - oraraksha-worker-network
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=512m
+      - /home/appuser:rw,noexec,nosuid,nodev,mode=1777,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: "${WORKER_MEM_LIMIT:-20g}"
+    pids_limit: 512

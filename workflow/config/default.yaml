@@ -1,0 +1,28 @@
+# OraRaksha Snakemake pipeline defaults
+analysis_mode: somatic_paired
+project_dir: "."
+project_name: "OraRaksha Project"
+resources_dir: "../resources"
+bed_file: ""
+threads: 8
+java_max_heap: "16g"
+stage_timeout_seconds: 21600
+
+filters:
+  somatic_tumoronly: >-
+    FORMAT/DP[0] >= 10 && FORMAT/AD[0:1] >= 3 &&
+    (FORMAT/AD[0:1] / (FORMAT/AD[0:0] + FORMAT/AD[0:1])) >= 0.10 &&
+    FORMAT/SB[0:2] >= 1 && FORMAT/SB[0:3] >= 1
+  somatic_paired: >-
+    FORMAT/DP[1] >= 10 && FORMAT/DP[0] >= 8 &&
+    FORMAT/AD[1:1] >= 3 && FORMAT/AD[0:1] == 0 &&
+    (FORMAT/AD[1:1] / (FORMAT/AD[1:0] + FORMAT/AD[1:1])) >= 0.10 &&
+    FORMAT/SB[1:2] >= 1 && FORMAT/SB[1:3] >= 1
+  germline: >-
+    FORMAT/DP[0] >= 8 && FORMAT/AD[0:1] >= 3 &&
+    (FORMAT/AD[0:1] / (FORMAT/AD[0:0] + FORMAT/AD[0:1])) >= 0.20
+
+annovar:
+  protocol: "refGene,avsnp150,clinvar_20210501,1000g2015aug_all,1000g2015aug_afr,1000g2015aug_amr,1000g2015aug_eas,1000g2015aug_eur,1000g2015aug_sas,gnomad211_exome"
+  operation: "g,f,f,f,f,f,f,f,f,f"
+  buildver: "hg38"

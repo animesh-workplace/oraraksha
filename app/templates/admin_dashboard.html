@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Admin dashboard - OraRaksha{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Admin dashboard</h1>
+  <div class="meta-pills"><span class="meta-pill"><i class="bi bi-people"></i> {{ users|length }} researcher{{ '' if users|length == 1 else 's' }}</span></div>
+</div>
+
+<h2 class="section-title">Researchers</h2>
+<div class="card mb-4"><div class="table-responsive">
+<table class="table table-striped align-middle mb-0">
+  <thead><tr><th>User id</th><th>Projects</th><th>Registered</th><th>Open projects</th><th class="text-end">Actions</th></tr></thead>
+  <tbody>
+  {% for r in users %}
+    <tr>
+      <td><a href="{{ url_for('projects', username=r.user.username) }}">{{ r.user.username }}</a></td>
+      <td>{{ r.count }}</td>
+      <td>{{ r.user.created_at|ist }}</td>
+      <td>{{ r.open }}</td>
+      <td class="text-end">
+        <form class="d-inline" method="post" action="{{ url_for('admin_delete_user', uid=r.user.id) }}"
+              onsubmit="return confirm('Delete user {{ r.user.username }} and all their files?');">
+          <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i> Delete user</button>
+        </form>
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5"><div class="empty-state"><i class="bi bi-inbox"></i><p>No researchers have registered yet.</p></div></td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+
+<h2 class="section-title">Pipeline logs</h2>
+<div class="card"><div class="table-responsive">
+<table class="table table-striped align-middle mb-0">
+  <thead><tr><th>Project</th><th>User</th><th>Analysis</th><th>Status</th><th>Created</th><th>Size</th><th class="text-end">Log</th></tr></thead>
+  <tbody>
+  {% for l in logs %}
+    {% set st = l.project.status %}
+    {% set badge = 'warning' if st in ['running','queued','stopping'] else 'success' if st == 'finished' else 'danger' if st == 'error' else 'secondary' %}
+    <tr>
+      <td>{{ l.project.name }}</td>
+      <td>{{ l.username }}</td>
+      <td>{{ l.analysis }}</td>
+      <td><span class="badge rounded-pill text-bg-{{ badge }}">{{ st }}</span></td>
+      <td>{{ l.project.created_at|ist }}</td>
+      <td>{{ l.size_kb }} KB</td>
+      <td class="text-end">
+        <a class="btn btn-sm btn-outline-primary" target="_blank" href="{{ url_for('admin_project_log', pid=l.project.id) }}"><i class="bi bi-eye"></i> View</a>
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin_project_log', pid=l.project.id, download=1) }}"><i class="bi bi-download"></i> Download</a>
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7"><div class="empty-state"><i class="bi bi-journal-text"></i><p>No pipeline logs yet.</p></div></td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}
