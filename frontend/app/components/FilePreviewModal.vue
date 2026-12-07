@@ -55,9 +55,14 @@ watch(() => [props.open, props.path], () => {
 </script>
 
 <template>
-  <UModal v-model:open="isOpen" :title="path || 'File Preview'" :ui="{ content: 'sm:max-w-6xl' }">
+  <USlideover
+    v-model:open="isOpen"
+    side="right"
+    :title="path || 'File Preview'"
+    :ui="{ content: 'w-[92vw] max-w-[92vw]' }"
+  >
     <template #body>
-      <div v-if="path" class="space-y-3">
+      <div v-if="path" class="h-full flex flex-col gap-3">
         <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
           <span class="font-mono text-xs text-slate-500 truncate">{{ path }}</span>
           <UButton :to="`${fileUrl}?download=1`" target="_blank" external size="xs" variant="outline" color="neutral" icon="i-lucide-download">
@@ -74,7 +79,7 @@ watch(() => [props.open, props.path], () => {
             <UButton size="sm" color="primary" @click="loadTable">Search</UButton>
           </div>
           <div v-if="tableLoading" class="py-8 text-center text-sm text-slate-500">Loading rows...</div>
-          <div v-else class="max-h-[60vh] overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
+          <div v-else class="max-h-[78vh] overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
             <table class="w-full text-left font-mono text-xs">
               <thead class="sticky top-0 bg-slate-100 dark:bg-slate-800">
                 <tr>
@@ -93,13 +98,13 @@ watch(() => [props.open, props.path], () => {
         <iframe
           v-else-if="fileKind === 'html' || fileKind === 'pdf'"
           :src="fileUrl"
-          class="w-full h-[70vh] rounded-lg border border-slate-200 dark:border-slate-800 bg-white"
+          class="w-full h-[84vh] rounded-lg border border-slate-200 dark:border-slate-800 bg-white"
         />
 
         <div v-else class="py-10 text-center text-sm text-slate-500">
-          Binary archive — use <strong>Download / Open Raw</strong> above.
+          Binary archive — use <strong>Download</strong> above.
         </div>
       </div>
     </template>
-  </UModal>
+  </USlideover>
 </template>
