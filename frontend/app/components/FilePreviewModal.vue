@@ -59,7 +59,7 @@ watch(() => [props.open, props.path], () => {
     v-model:open="isOpen"
     side="right"
     :title="path || 'File Preview'"
-    :ui="{ content: 'w-[92vw] max-w-[92vw]' }"
+    :ui="{ content: 'w-[92vw] max-w-[92vw] sm:max-w-[92vw]' }"
   >
     <template #body>
       <div v-if="path" class="h-full flex flex-col gap-3">
