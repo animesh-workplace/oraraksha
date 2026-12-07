@@ -14,7 +14,6 @@ Replace this placeholder with a concise description of what this project does, w
 - OraRaksha v2 architecture: monorepo (workflow/ Pixi+Snakemake 8+, backend/ FastAPI+Celery+SQLAlchemy2+Alembic, frontend/ Nuxt4+Bun, desktop/ Tauri v2). Web runs Server A (Nuxt+FastAPI+Postgres+Redis+sshfs/rclone mount) + Server B (Celery worker on local NVMe over SSH/VPN). Desktop runs Linux...
 
 ## Notes
-- Started OraRaksha v2 web Docker stack (postgres, redis, api, frontend, nginx, anubis on 127.0.0.1:8004), synced Nginx snippet to infra/nginx/portals.d/oraraksha.conf, reloaded nibmg-nginx, and added OraRaksha (Web & API) checks to infra/gatus-config.yaml (both passing).
 - Redesigned user flow into Master-Detail Workbench (WorkbenchShell + 3-phase Stage/Monitor/Dossier studio) with FilePond 25 MB chunked uploader, interactive tumor-normal/patient Pair Builder, Sample x Snakemake matrix, and Clinical Dossier viewer. Enabled COMPOSE_PROFILES=single in .env +...
 - Fixed FilePond maxFileSize in FilePondUploader.vue from '50GB' string (which FilePond toBytes parsed as 50 bytes) to integer 50 * 1024 * 1024 * 1024 bytes (50 GiB); verified live 85 MB chunked upload end-to-end.
 - Fixed Snakemake launch failure in read-only worker container: added writable tmpfs /home/appuser (mode=1777) in docker-compose files, added HOME/XDG cache/config/MPLCONFIGDIR writable fallback in backend/app/services/runner.py, and fixed workflow/Snakefile configfile path via...
@@ -24,18 +23,19 @@ Replace this placeholder with a concise description of what this project does, w
 - Replaced SSE with direct FastAPI WebSocket (/api/projects/{pid}/ws) over persistent Redis Pub/Sub, added dedicated Celery worker + Redis to deploy/standalone/compose.yml capped at 4 CPUs / 8g heap / 12g RAM, switched SQLite to NullPool + busy_timeout=15000 (fixing QueuePool exhaustion on...
 - Linked OraRaksha Standalone to parent nibmg-nginx (/oraraksha/ -> 127.0.0.1:8088, /oraraksha/api/ + WebSockets -> 127.0.0.1:8089, /orarakhsha -> 301 /oraraksha/) and rebuilt standalone web with NUXT_APP_BASE_URL=/oraraksha/.
 - Fixed inline PDF/HTML viewing (registered viewer.router before downloads.router so /files/ serves Content-Disposition: inline by default and ?download=1 for attachments) and enabled native VisualLinker block dragging in WorkflowLinkerGraph.vue.
+- Auto-clear stale .snakemake/locks/* in backend/app/services/runner.py before launching/resuming Snakemake so resuming a killed/failed workflow never blocks on stale directory locks.
 
 ## Key files
+- `backend/app/services/runner.py`
 - `workflow/rules/qc_trim.smk`
 - `/app/data/.tmp`
 - `infra/nginx/portals.d/oraraksha.conf`
 - `infra/gatus-config.yaml`
 - `deploy/server-a/docker-compose.yml`
 - `FilePondUploader.vue`
-- `backend/app/services/runner.py`
 - `default.yaml`
-- `install-standalone.sh`
 - `Gosling.js`
+- `install-standalone.sh`
 - `deploy/standalone/compose.yml`
 - `WorkflowLinkerGraph.vue`
 
