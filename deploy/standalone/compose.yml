@@ -129,11 +129,14 @@ services:
       args:
         APP_UID: "${APP_UID:-1000}"
         APP_GID: "${APP_GID:-1000}"
+        NUXT_APP_BASE_URL: "${PORTAL_BASE_PATH:-/oraraksha}/"
+        NUXT_PUBLIC_API_BASE: "${PORTAL_BASE_PATH:-/oraraksha}/api"
     container_name: oraraksha-standalone-web
     restart: unless-stopped
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
     environment:
-      NUXT_PUBLIC_API_BASE: "/api"
+      NUXT_APP_BASE_URL: "${PORTAL_BASE_PATH:-/oraraksha}/"
+      NUXT_PUBLIC_API_BASE: "${PORTAL_BASE_PATH:-/oraraksha}/api"
       NUXT_PUBLIC_WS_ORIGIN: "ws://127.0.0.1:${STANDALONE_API_PORT:-8089}"
       NUXT_PUBLIC_STANDALONE_MODE: "true"
       API_INTERNAL_ORIGIN: "http://api:8000"
@@ -154,7 +157,7 @@ services:
     mem_limit: 512m
     pids_limit: 64
     healthcheck:
-      test: ["CMD-SHELL", "bun -e \"fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      test: ["CMD-SHELL", "bun -e \"fetch('http://127.0.0.1:3000/oraraksha/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval: 20s
       timeout: 5s
       retries: 3

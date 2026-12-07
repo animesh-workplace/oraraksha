@@ -135,11 +135,11 @@ fi
 echo "==> Starting OraRaksha Standalone using: ${COMPOSE_CMD[*]}"
 "${COMPOSE_CMD[@]}" "${COMPOSE_FILES[@]}" up -d --build
 
-echo "==> Waiting for http://127.0.0.1:${STANDALONE_PORT}/api/health ..."
+echo "==> Waiting for http://127.0.0.1:${STANDALONE_API_PORT}/api/health ..."
 for _ in $(seq 1 45); do
-  if curl -fsS "http://127.0.0.1:${STANDALONE_PORT}/api/health" >/dev/null 2>&1; then
+  if curl -fsS "http://127.0.0.1:${STANDALONE_API_PORT}/api/health" >/dev/null 2>&1; then
     echo ""
-    echo "OraRaksha Standalone is ready: http://127.0.0.1:${STANDALONE_PORT}"
+    echo "OraRaksha Standalone is ready: http://127.0.0.1:${STANDALONE_PORT}/oraraksha/"
     exit 0
   fi
   sleep 2

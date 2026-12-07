@@ -23,18 +23,19 @@ Replace this placeholder with a concise description of what this project does, w
 - Fixed Trimmomatic 1GB default heap OOM (passing -Xmx{params.heap} directly in workflow/rules/qc_trim.smk) and ANNOVAR coding_change.pl #!/usr/bin/perl missing Pod::Usage (routing /usr/bin/perl to Pixi perl in Dockerfile.worker). Verified all 30 Snakemake jobs end-to-end on data/test_data in...
 - Built OraRaksha Standalone Local Web on branch 'standalone': install-standalone.sh (rootless Podman/Docker Compose, empty HF ORARAKSHA_RESOURCES_URL reusing local ./resources), auth-free SQLite+Snakemake backend with host-path sample sheet verification, 3-level retention cleanup, live per-stage...
 - Replaced SSE with direct FastAPI WebSocket (/api/projects/{pid}/ws) over persistent Redis Pub/Sub, added dedicated Celery worker + Redis to deploy/standalone/compose.yml capped at 4 CPUs / 8g heap / 12g RAM, switched SQLite to NullPool + busy_timeout=15000 (fixing QueuePool exhaustion on...
+- Linked OraRaksha Standalone to parent nibmg-nginx (/oraraksha/ -> 127.0.0.1:8088, /oraraksha/api/ + WebSockets -> 127.0.0.1:8089, /orarakhsha -> 301 /oraraksha/) and rebuilt standalone web with NUXT_APP_BASE_URL=/oraraksha/.
 
 ## Key files
 - `workflow/rules/qc_trim.smk`
 - `/app/data/.tmp`
-- `infra/gatus-config.yaml`
 - `infra/nginx/portals.d/oraraksha.conf`
+- `infra/gatus-config.yaml`
 - `deploy/server-a/docker-compose.yml`
 - `FilePondUploader.vue`
-- `default.yaml`
 - `backend/app/services/runner.py`
-- `install-standalone.sh`
+- `default.yaml`
 - `Gosling.js`
+- `install-standalone.sh`
 - `deploy/standalone/compose.yml`
 
 ## Open questions
