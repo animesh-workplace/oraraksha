@@ -77,12 +77,33 @@ const vlConnections = computed<ConnectionDescriptor[]>(() =>
 )
 
 const vlConfig = {
-  routing: {
-    type: 'bezier' as const,
+  blocks: {
+    draggable: true,
+    drag: {
+      bounds: 'container' as const,
+      collision: { gap: 12 },
+    },
   },
-  arrows: {
-    end: 'arrow' as const,
+  lines: {
+    curve: 'bezier' as const,
   },
+  markers: {
+    end: { shape: 'arrow' as const },
+  },
+}
+
+const wasDragging = ref(false)
+function onDragStart() {
+  wasDragging.value = true
+}
+function onDragEnd() {
+  setTimeout(() => {
+    wasDragging.value = false
+  }, 80)
+}
+function selectNode(id: string) {
+  if (wasDragging.value) return
+  emit('select', id)
 }
 
 function statusBadgeColor(status?: string): 'neutral' | 'info' | 'success' | 'error' | 'warning' {
@@ -121,7 +142,7 @@ function pick(id: string): DagNode | undefined {
           Parallel &amp; Sequential DAG
         </span>
         <span>&middot;</span>
-        <span>Click any stage card to inspect logs &amp; files</span>
+        <span>Drag cards to rearrange &middot; Click any card to inspect logs &amp; files</span>
       </div>
       <div class="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
         <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full bg-slate-400" /> Queued</span>
@@ -132,7 +153,13 @@ function pick(id: string): DagNode | undefined {
     </div>
 
     <ClientOnly>
-      <VisualLinker :connections="vlConnections" :config="vlConfig" class="relative min-w-[980px] py-2">
+      <VisualLinker
+        :connections="vlConnections"
+        :config="vlConfig"
+        class="relative min-w-[980px] min-h-[300px] py-2"
+        @block-dragstart="onDragStart"
+        @block-dragend="onDragEnd"
+      >
         <div class="grid grid-cols-6 gap-x-8 gap-y-5 items-center relative z-10">
           <!-- Column 0: Inputs -->
           <div class="flex flex-col justify-center">
@@ -140,9 +167,9 @@ function pick(id: string): DagNode | undefined {
               v-if="pick('inputs')"
               type="button"
               :data-vl-block="'inputs'"
-              class="text-left rounded-xl border bg-white dark:bg-slate-900 p-3.5 transition hover:border-teal-400 cursor-pointer"
+              class="text-left rounded-xl border bg-white dark:bg-slate-900 p-3.5 transition hover:border-teal-400 cursor-grab active:cursor-grabbing select-none"
               :class="cardBorderClass(pick('inputs')!)"
-              @click="emit('select', 'inputs')"
+              @click="selectNode('inputs')"
             >
               <div class="flex items-center justify-between gap-2">
                 <span class="text-xs font-mono uppercase tracking-wider text-slate-400">Input</span>
@@ -162,9 +189,9 @@ function pick(id: string): DagNode | undefined {
                 v-if="pick(nid)"
                 type="button"
                 :data-vl-block="nid"
-                class="text-left rounded-xl border bg-white dark:bg-slate-900 p-3.5 transition hover:border-teal-400 cursor-pointer"
+                class="text-left rounded-xl border bg-white dark:bg-slate-900 p-3.5 transition hover:border-teal-400 cursor-grab active:cursor-grabbing select-none"
                 :class="cardBorderClass(pick(nid)!)"
-                @click="emit('select', nid)"
+                @click="selectNode(nid)"
               >
                 <div class="flex items-center justify-between gap-1.5">
                   <span class="text-[11px] font-mono text-slate-400">{{ nid === 'fastqc' ? 'QC Lane' : 'Main Lane' }}</span>
@@ -199,9 +226,9 @@ function pick(id: string): DagNode | undefined {
                 v-if="pick(nid)"
                 type="button"
                 :data-vl-block="nid"
-                class="text-left rounded-xl border bg-white dark:bg-slate-900 p-3.5 transition hover:border-teal-400 cursor-pointer"
+                class="text-left rounded-xl border bg-white dark:bg-slate-900 p-3.5 transition hover:border-teal-400 cursor-grab active:cursor-grabbing select-none"
                 :class="cardBorderClass(pick(nid)!)"
-                @click="emit('select', nid)"
+                @click="selectNode(nid)"
               >
                 <div class="flex items-center justify-between gap-1.5">
                   <span class="text-[11px] font-mono text-slate-400">{{ pick(nid)!.tool }}</span>
@@ -236,9 +263,9 @@ function pick(id: string): DagNode | undefined {
                 v-if="pick(nid)"
                 type="button"
                 :data-vl-block="nid"
-                class="text-left rounded-xl border bg-white dark:bg-slate-900 p-3.5 transition hover:border-teal-400 cursor-pointer"
+                class="text-left rounded-xl border bg-white dark:bg-slate-900 p-3.5 transition hover:border-teal-400 cursor-grab active:cursor-grabbing select-none"
                 :class="cardBorderClass(pick(nid)!)"
-                @click="emit('select', nid)"
+                @click="selectNode(nid)"
               >
                 <div class="flex items-center justify-between gap-1.5">
                   <span class="text-[11px] font-mono text-slate-400">{{ pick(nid)!.tool }}</span>
@@ -272,9 +299,9 @@ function pick(id: string): DagNode | undefined {
               v-if="pick('annotation')"
               type="button"
               :data-vl-block="'annotation'"
-              class="text-left rounded-xl border bg-white dark:bg-slate-900 p-3.5 transition hover:border-teal-400 cursor-pointer"
+              class="text-left rounded-xl border bg-white dark:bg-slate-900 p-3.5 transition hover:border-teal-400 cursor-grab active:cursor-grabbing select-none"
               :class="cardBorderClass(pick('annotation')!)"
-              @click="emit('select', 'annotation')"
+              @click="selectNode('annotation')"
             >
               <div class="flex items-center justify-between gap-1.5">
                 <span class="text-[11px] font-mono text-slate-400">{{ pick('annotation')!.tool }}</span>
@@ -307,9 +334,9 @@ function pick(id: string): DagNode | undefined {
               v-if="pick('report')"
               type="button"
               :data-vl-block="'report'"
-              class="text-left rounded-xl border bg-white dark:bg-slate-900 p-3.5 transition hover:border-teal-400 cursor-pointer"
+              class="text-left rounded-xl border bg-white dark:bg-slate-900 p-3.5 transition hover:border-teal-400 cursor-grab active:cursor-grabbing select-none"
               :class="cardBorderClass(pick('report')!)"
-              @click="emit('select', 'report')"
+              @click="selectNode('report')"
             >
               <div class="flex items-center justify-between gap-1.5">
                 <span class="text-[11px] font-mono text-slate-400">Final Output</span>

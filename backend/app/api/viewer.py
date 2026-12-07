@@ -43,6 +43,7 @@ def stream_project_file(
     request: Request,
     principal: CurrentUserDep,
     db: DbDep,
+    download: int = Query(0),
 ) -> Response:
     proj = get_owned_project(db, principal, pid)
     target = safe_project_file(proj.directory, relpath)
@@ -60,9 +61,10 @@ def stream_project_file(
     else:
         media_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
 
+    disposition = "attachment" if download else "inline"
     base_headers = {
         "Accept-Ranges": "bytes",
-        "Content-Disposition": f'inline; filename="{target.name}"',
+        "Content-Disposition": f'{disposition}; filename="{target.name}"',
         "Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges",
     }
 

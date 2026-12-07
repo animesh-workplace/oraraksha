@@ -45,9 +45,9 @@ def create_app() -> FastAPI:
     api_router.include_router(projects.router)
     api_router.include_router(uploads.router)
     api_router.include_router(jobs.router)
+    api_router.include_router(viewer.router)
     api_router.include_router(downloads.router)
     api_router.include_router(standalone.router)
-    api_router.include_router(viewer.router)
     api_router.include_router(system.router)
     app.include_router(api_router)
     return app
