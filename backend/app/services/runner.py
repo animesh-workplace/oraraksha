@@ -16,7 +16,7 @@ from app.config import settings
 from app.db.models import JobEvent, JobRun, Project
 from app.db.session import SessionLocal
 from app.services.events import event_bus
-from app.services.standalone import apply_retention_policy
+from app.services.standalone import apply_retention_policy, compute_workflow_state
 from app.services.storage import reset_project_outputs
 
 STAGES_ORDER = ["fastqc", "multiqc", "trimming", "alignment", "qc", "calling", "annotation"]
@@ -53,6 +53,18 @@ def _record_event(
             proj.progress_pct = max(proj.progress_pct, _stage_pct(stage))
         db.commit()
         db.refresh(ev)
+        wf_state = None
+        if proj is not None:
+            all_events = (
+                db.query(JobEvent).filter(JobEvent.job_run_id == job_run_id).order_by(JobEvent.id.asc()).all()
+            )
+            wf_state = compute_workflow_state(
+                project_dir=proj.directory,
+                analysis_mode=proj.analysis_mode,
+                project_status=proj.status,
+                retention_policy=proj.retention_policy,
+                events=all_events,
+            )
         payload = {
             "type": "event",
             "id": ev.id,
@@ -66,6 +78,7 @@ def _record_event(
             "progress_pct": proj.progress_pct if proj else 0,
             "project_status": proj.status if proj else "running",
             "created_at": ev.created_at.isoformat(),
+            "workflow_state": wf_state,
         }
     event_bus.publish_sync(project_id, payload)
 

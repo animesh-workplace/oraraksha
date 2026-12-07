@@ -16,7 +16,7 @@ const projectId = computed(() => Number(route.params.id))
 const project = ref<{ id: number; name: string; status: string; analysis_mode: string; error_message?: string } | null>(null)
 const wfState = ref<WorkflowState | null>(null)
 const selectedStageId = ref<string>('fastqc')
-const logScope = ref<'stage' | 'all'>('stage')
+const logScope = ref<'stage' | 'all'>('all')
 const logLines = ref<string[]>([])
 const autoScroll = ref(true)
 const logBox = ref<HTMLElement | null>(null)
@@ -25,8 +25,10 @@ const previewOpen = ref(false)
 const previewPath = ref<string | null>(null)
 const busyAction = ref(false)
 
-let es: EventSource | null = null
-let pollTimer: ReturnType<typeof setInterval> | null = null
+const wsConnected = ref(false)
+let ws: WebSocket | null = null
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+let destroyed = false
 
 const selectedNode = computed(() =>
   wfState.value?.nodes.find((n) => n.id === selectedStageId.value) || wfState.value?.nodes[0] || null,
@@ -62,41 +64,74 @@ function scrollLogs() {
 }
 
 function connectStream() {
-  if (!import.meta.client) return
-  if (es) es.close()
-  es = new EventSource(`${useApiBase()}/projects/${projectId.value}/events`, { withCredentials: true })
-  es.addEventListener('job_event', () => {
-    refreshState()
-  })
-  es.addEventListener('job_log', (ev: MessageEvent) => {
+  if (!import.meta.client || destroyed) return
+  if (ws) {
+    ws.onclose = null
+    ws.close()
+  }
+  const config = useRuntimeConfig()
+  const wsOrigin = String(config.public.wsOrigin || 'ws://127.0.0.1:8089').replace(/\/+$/, '')
+  const socket = new WebSocket(`${wsOrigin}/api/projects/${projectId.value}/ws`)
+  ws = socket
+
+  socket.onopen = () => {
+    wsConnected.value = true
+  }
+  socket.onmessage = (ev: MessageEvent) => {
     try {
-      const msg = JSON.parse(ev.data) as { stage?: string; line?: string }
-      if (!msg.line) return
-      if (logScope.value === 'all' || msg.stage === selectedStageId.value) {
-        logLines.value.push(msg.line)
-        if (logLines.value.length > 800) logLines.value.splice(0, logLines.value.length - 800)
-        scrollLogs()
+      const msg = JSON.parse(ev.data) as any
+      if (msg.type === 'heartbeat') return
+      if (msg.type === 'snapshot') {
+        if (msg.project) project.value = msg.project
+        if (msg.workflow_state) wfState.value = msg.workflow_state
+        if (Array.isArray(msg.logs) && logScope.value === 'all') {
+          logLines.value = msg.logs
+          scrollLogs()
+        }
+        return
+      }
+      if (msg.type === 'event') {
+        if (msg.workflow_state) wfState.value = msg.workflow_state
+        if (project.value && msg.project_status) {
+          project.value = { ...project.value, status: msg.project_status }
+        }
+        return
+      }
+      if (msg.type === 'log' && msg.line) {
+        if (logScope.value === 'all' || msg.stage === selectedStageId.value) {
+          logLines.value.push(msg.line)
+          if (logLines.value.length > 800) logLines.value.splice(0, logLines.value.length - 800)
+          scrollLogs()
+        }
       }
     } catch {
-      // ignore malformed log chunk
+      // ignore malformed frame
     }
-  })
+  }
+  socket.onclose = () => {
+    wsConnected.value = false
+    if (!destroyed) {
+      reconnectTimer = setTimeout(connectStream, 2000)
+    }
+  }
+  socket.onerror = () => {
+    socket.close()
+  }
 }
 
 onMounted(async () => {
   await refreshState()
   await loadLogs()
   connectStream()
-  pollTimer = setInterval(() => {
-    if (project.value?.status === 'running' || project.value?.status === 'queued') {
-      refreshState()
-    }
-  }, 4000)
 })
 
 onBeforeUnmount(() => {
-  if (es) es.close()
-  if (pollTimer) clearInterval(pollTimer)
+  destroyed = true
+  if (reconnectTimer) clearTimeout(reconnectTimer)
+  if (ws) {
+    ws.onclose = null
+    ws.close()
+  }
 })
 
 watch([selectedStageId, logScope], () => {
@@ -155,6 +190,9 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
           </h1>
           <UBadge :color="statusColor(project?.status)" variant="subtle">
             {{ project?.status || 'loading' }}
+          </UBadge>
+          <UBadge :color="wsConnected ? 'success' : 'neutral'" variant="subtle" size="xs">
+            {{ wsConnected ? 'WS Live' : 'Reconnecting...' }}
           </UBadge>
         </div>
         <div v-if="wfState" class="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-500">

@@ -2,18 +2,22 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterable
+from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.api.projects import get_owned_project
 from app.auth.deps import CurrentUserDep, DbDep
 from app.config import settings
-from app.db.models import JobEvent, JobRun
+from app.db.models import JobEvent, JobRun, Project
+from app.db.session import SessionLocal
 from app.schemas.job import JobEventOut, JobRunSummary, StartJobRequest
 from app.services.events import event_bus
 from app.services.runner import enqueue_project_pipeline, request_stop_project
+from app.services.standalone import compute_workflow_state
 from app.services.storage import BUSY_STATES, project_has_fastqs, samplesheet_status
 
 router = APIRouter(prefix="/projects/{pid}", tags=["jobs"])
@@ -92,43 +96,99 @@ def list_runs(pid: int, principal: CurrentUserDep, db: DbDep) -> list[JobRunSumm
     return [JobRunSummary.model_validate(r) for r in runs]
 
 
-@router.get("/events", response_class=EventSourceResponse)
-async def stream_events(pid: int, principal: CurrentUserDep, db: DbDep) -> AsyncIterable[ServerSentEvent]:
-    proj = get_owned_project(db, principal, pid)
+def _load_snapshot_from_db(db: Session, pid: int) -> dict | None:
+    proj = db.get(Project, pid)
+    if proj is None:
+        return None
     latest_run = (
         db.execute(select(JobRun).where(JobRun.project_id == proj.id).order_by(JobRun.id.desc()))
         .scalars()
         .first()
     )
+    events: list[JobEvent] = []
     if latest_run is not None:
-        past = (
-            db.execute(
-                select(JobEvent).where(JobEvent.job_run_id == latest_run.id).order_by(JobEvent.id.asc())
-            )
+        events = list(
+            db.execute(select(JobEvent).where(JobEvent.job_run_id == latest_run.id).order_by(JobEvent.id.asc()))
             .scalars()
             .all()
         )
-        for ev in past:
-            yield ServerSentEvent(
-                data=JobEventOut.model_validate(ev).model_dump(mode="json"),
-                event="job_event",
-                id=str(ev.id),
-            )
+    wf_state = compute_workflow_state(
+        project_dir=proj.directory,
+        analysis_mode=proj.analysis_mode,
+        project_status=proj.status,
+        retention_policy=proj.retention_policy,
+        events=events,
+    )
+    log_path = Path(proj.directory) / "pipeline.log"
+    recent_logs = (
+        log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-300:]
+        if log_path.is_file()
+        else []
+    )
+    return {
+        "project": {
+            "id": proj.id,
+            "name": proj.name,
+            "status": proj.status,
+            "analysis_mode": proj.analysis_mode,
+            "progress_pct": proj.progress_pct,
+            "current_stage": proj.current_stage,
+            "error_message": proj.error_message,
+        },
+        "workflow_state": wf_state,
+        "logs": recent_logs,
+        "past_events": [JobEventOut.model_validate(ev).model_dump(mode="json") for ev in events],
+    }
 
+
+@router.websocket("/ws")
+async def websocket_events(websocket: WebSocket, pid: int, db: DbDep) -> None:
+    await websocket.accept()
+    snap = _load_snapshot_from_db(db, pid)
+    db.close()
+    if snap is None:
+        await websocket.close(code=4404)
+        return
+    try:
+        await websocket.send_json(
+            {
+                "type": "snapshot",
+                "project": snap["project"],
+                "workflow_state": snap["workflow_state"],
+                "logs": snap["logs"],
+            }
+        )
+        async for msg in event_bus.subscribe(pid):
+            if msg.get("type") == "heartbeat":
+                await websocket.send_json({"type": "heartbeat"})
+                continue
+            await websocket.send_json(msg)
+    except (WebSocketDisconnect, RuntimeError):
+        return
+
+
+@router.get("/events", response_class=EventSourceResponse)
+async def stream_events(pid: int, principal: CurrentUserDep, db: DbDep) -> AsyncIterable[ServerSentEvent]:
+    snap = _load_snapshot_from_db(db, pid)
+    db.close()
+    if snap is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    for ev in snap["past_events"]:
+        yield ServerSentEvent(data=ev, event="job_event", id=str(ev["id"]))
+    p = snap["project"]
     yield ServerSentEvent(
         data={
-            "project_id": proj.id,
-            "status": proj.status,
-            "current_stage": proj.current_stage,
-            "progress_pct": proj.progress_pct,
+            "project_id": p["id"],
+            "status": p["status"],
+            "current_stage": p["current_stage"],
+            "progress_pct": p["progress_pct"],
         },
         event="snapshot",
     )
-
-    if proj.status in ("finished", "error", "stopped", "created"):
+    if p["status"] in ("finished", "error", "stopped", "created"):
         return
 
-    async for msg in event_bus.subscribe(proj.id):
+    async for msg in event_bus.subscribe(pid):
         if msg.get("type") == "heartbeat":
             yield ServerSentEvent(comment="keepalive")
         elif msg.get("type") == "log":

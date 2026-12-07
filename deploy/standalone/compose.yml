@@ -4,6 +4,29 @@ networks:
     driver: bridge
 
 services:
+  redis:
+    image: redis:7.4.2-alpine
+    container_name: oraraksha-standalone-redis
+    restart: unless-stopped
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--dir", "/tmp"]
+    networks:
+      - oraraksha-standalone-net
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   api:
     build:
       context: ../..
@@ -11,6 +34,7 @@ services:
       args:
         APP_UID: "${APP_UID:-1000}"
         APP_GID: "${APP_GID:-1000}"
+    image: oraraksha-standalone-core:local
     container_name: oraraksha-standalone-api
     restart: unless-stopped
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
@@ -19,7 +43,8 @@ services:
       COOKIE_PATH: "/"
       COOKIE_SECURE: "false"
       AUTH_DISABLED: "true"
-      RUNNER_MODE: "local"
+      RUNNER_MODE: "celery"
+      REDIS_URL: "redis://redis:6379/0"
       DATABASE_URL: "sqlite:////app/data/db/standalone.db"
       DATA_DIR: "/app/data"
       PROJECTS_DIR: "/app/data/projects"
@@ -27,16 +52,59 @@ services:
       RESOURCES_DIR: "/app/resources"
       HOST_HOME: "${HOST_HOME:-/home}"
       TMPDIR: "/app/data/.tmp"
-      THREADS: "${THREADS:-8}"
-      JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-16g}"
+      THREADS: "${THREADS:-4}"
+      JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
     volumes:
       - "../../data:/app/data"
       - "../../resources:/app/resources:ro"
       - "${HOST_HOME}:${HOST_HOME}:ro"
-    expose:
-      - "8000"
+    ports:
+      - "127.0.0.1:${STANDALONE_API_PORT:-8089}:8000"
     networks:
       - oraraksha-standalone-net
+    depends_on:
+      redis:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=256m
+      - /home/appuser:rw,noexec,nosuid,nodev,mode=1777,size=128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 128
+
+  worker:
+    image: oraraksha-standalone-core:local
+    container_name: oraraksha-standalone-worker
+    restart: unless-stopped
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    command: ["sh", "-c", "exec /app/workflow/.pixi/envs/default/bin/celery -A app.worker.celery_app worker --loglevel=INFO --concurrency=1"]
+    environment:
+      RUNNER_MODE: "celery"
+      REDIS_URL: "redis://redis:6379/0"
+      DATABASE_URL: "sqlite:////app/data/db/standalone.db"
+      DATA_DIR: "/app/data"
+      PROJECTS_DIR: "/app/data/projects"
+      WORKFLOW_DIR: "/app/workflow"
+      RESOURCES_DIR: "/app/resources"
+      HOST_HOME: "${HOST_HOME:-/home}"
+      TMPDIR: "/app/data/.tmp"
+      THREADS: "${THREADS:-4}"
+      JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
+    volumes:
+      - "../../data:/app/data"
+      - "../../resources:/app/resources:ro"
+      - "${HOST_HOME}:${HOST_HOME}:ro"
+    networks:
+      - oraraksha-standalone-net
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=512m
@@ -45,8 +113,14 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: "${WORKER_MEM_LIMIT:-20g}"
+    cpus: ${WORKER_CPUS:-4}
+    mem_limit: "${WORKER_MEM_LIMIT:-12g}"
     pids_limit: 512
+    healthcheck:
+      test: ["CMD-SHELL", "/app/workflow/.pixi/envs/default/bin/python -c \"import glob; cmds=[open(p).read() for p in glob.glob('/proc/[0-9]*/cmdline')]; assert any('celery' in c and 'worker' in c for c in cmds)\""]
+      interval: 20s
+      timeout: 5s
+      retries: 3
 
   web:
     build:
@@ -60,6 +134,7 @@ services:
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
     environment:
       NUXT_PUBLIC_API_BASE: "/api"
+      NUXT_PUBLIC_WS_ORIGIN: "ws://127.0.0.1:${STANDALONE_API_PORT:-8089}"
       NUXT_PUBLIC_STANDALONE_MODE: "true"
       API_INTERNAL_ORIGIN: "http://api:8000"
     ports:

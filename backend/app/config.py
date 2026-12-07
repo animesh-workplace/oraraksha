@@ -47,9 +47,9 @@ class Settings(BaseSettings):
     celery_broker_url: str = ""
     celery_result_backend: str = ""
 
-    # Pipeline tuning
-    threads: int = 8
-    java_max_heap: str = "16g"
+    # Pipeline tuning (conservative defaults so API/host stays responsive)
+    threads: int = 4
+    java_max_heap: str = "8g"
     upload_chunk_size: int = 25 * 1024 * 1024
     max_upload_bytes: int = 50 * 1024 * 1024 * 1024
 
@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     allowed_origins: list[str] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        "http://localhost:8088",
+        "http://127.0.0.1:8088",
         "tauri://localhost",
         "http://tauri.localhost",
     ]
