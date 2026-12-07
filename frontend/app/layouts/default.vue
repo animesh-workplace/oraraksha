@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const route = useRoute()
 const colorMode = useColorMode()
 const isDark = computed({
   get: () => colorMode.value === 'dark',
@@ -20,9 +21,24 @@ const isDark = computed({
           <UBadge color="primary" variant="subtle" size="xs">Standalone</UBadge>
         </NuxtLink>
 
-        <div class="flex items-center gap-2">
-          <UButton to="/" variant="ghost" color="neutral" size="sm" icon="i-lucide-plus-circle">
-            New Run
+        <nav class="flex items-center gap-1.5">
+          <UButton
+            to="/"
+            :variant="route.path === '/' ? 'soft' : 'ghost'"
+            :color="route.path === '/' ? 'primary' : 'neutral'"
+            size="sm"
+            icon="i-lucide-circle-plus"
+          >
+            New Analysis
+          </UButton>
+          <UButton
+            to="/projects"
+            :variant="route.path.startsWith('/projects') ? 'soft' : 'ghost'"
+            :color="route.path.startsWith('/projects') ? 'primary' : 'neutral'"
+            size="sm"
+            icon="i-lucide-folder-kanban"
+          >
+            Analyses
           </UButton>
           <UButton
             variant="ghost"
@@ -32,7 +48,7 @@ const isDark = computed({
             :aria-label="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
             @click="isDark = !isDark"
           />
-        </div>
+        </nav>
       </div>
     </header>
 
