@@ -1,0 +1,619 @@
+"""Standalone host-path sample sheet verification, Visual-Linker DAG, live counters, and retention cleanup."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+from app.config import settings
+
+WORKFLOW_SCRIPTS = Path(settings.workflow_dir) / "scripts"
+if str(WORKFLOW_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(WORKFLOW_SCRIPTS))
+
+from samplesheet import FASTQ_EXT, detect_pairs, pair_sample_id  # noqa: E402
+
+REQUIRED_COLUMNS = ("patient_id", "sample_name", "sample_type", "fastq_path")
+MANIFEST_NAME = "standalone_manifest.json"
+
+
+def sample_sheet_template(mode: str = "somatic_paired") -> str:
+    if mode == "somatic_paired":
+        return (
+            "patient_id\tsample_name\tsample_type\tfastq_path\n"
+            "P1\tP1_T\ttumor\t/home/user/data/P1_T_L001_R1_001.fastq.gz\n"
+            "P1\tP1_T\ttumor\t/home/user/data/P1_T_L001_R2_001.fastq.gz\n"
+            "P1\tP1_N\tnormal\t/home/user/data/P1_N_L001_R1_001.fastq.gz\n"
+            "P1\tP1_N\tnormal\t/home/user/data/P1_N_L001_R2_001.fastq.gz\n"
+        )
+    stype = "tumor" if mode == "somatic_tumoronly" else "normal"
+    return (
+        "patient_id\tsample_name\tsample_type\tfastq_path\n"
+        f"P1\tP1_S1\t{stype}\t/home/user/data/P1_S1_L001_R1_001.fastq.gz\n"
+        f"P1\tP1_S1\t{stype}\t/home/user/data/P1_S1_L001_R2_001.fastq.gz\n"
+    )
+
+
+def _check_fastq_file(path_str: str) -> tuple[bool, str, float]:
+    if not path_str:
+        return False, "Missing fastq_path", 0.0
+    p = Path(path_str)
+    if not p.is_absolute():
+        return False, "Path must be an absolute path on the host filesystem", 0.0
+    if not p.name.lower().endswith(FASTQ_EXT):
+        return False, "File must end with .fastq, .fastq.gz, .fq, or .fq.gz", 0.0
+    if not p.exists():
+        hint = f" (mounted host root: {settings.host_home})" if settings.host_home else ""
+        return False, f"File not found or not mounted inside container{hint}", 0.0
+    if not p.is_file():
+        return False, "Path is not a regular file", 0.0
+    if not os.access(p, os.R_OK):
+        return False, "File is not readable (check permissions)", 0.0
+    size = p.stat().st_size
+    if size == 0:
+        return False, "File is empty (0 bytes)", 0.0
+    try:
+        with open(p, "rb") as fh:
+            head = fh.read(2)
+    except OSError as exc:
+        return False, f"Read error: {exc}", 0.0
+    if p.name.lower().endswith(".gz"):
+        if head != b"\x1f\x8b":
+            return False, "Invalid gzip header (expected \\x1f\\x8b)", round(size / 1048576.0, 2)
+    else:
+        if not head.startswith(b"@"):
+            return False, "Invalid FASTQ header (expected '@' on line 1)", round(size / 1048576.0, 2)
+    return True, "Verified", round(size / 1048576.0, 2)
+
+
+def validate_bed_bytes(raw: bytes | None, filename: str | None) -> tuple[bool, str, int]:
+    if not raw:
+        return True, "No target BED uploaded (whole-genome / untargeted mode)", 0
+    if filename and not filename.lower().endswith(".bed"):
+        return False, "Target file must have .bed extension", 0
+    text = raw.decode("utf-8", errors="replace").lstrip("\ufeff")
+    regions = 0
+    for idx, line in enumerate(text.splitlines(), start=1):
+        s = line.strip()
+        if not s or s.startswith(("#", "track", "browser")):
+            continue
+        parts = s.split("\t") if "\t" in s else s.split()
+        if len(parts) < 3:
+            return False, f"BED line {idx} has fewer than 3 columns", regions
+        try:
+            start, end = int(parts[1]), int(parts[2])
+        except ValueError:
+            return False, f"BED line {idx} has non-integer start/end coordinates", regions
+        if start < 0 or end <= start:
+            return False, f"BED line {idx} has invalid interval ({start}..{end})", regions
+        regions += 1
+    if regions == 0:
+        return False, "BED file contains 0 genomic intervals", 0
+    return True, f"Valid BED with {regions} target intervals", regions
+
+
+def build_workflow_dag(
+    analysis_mode: str,
+    n_fastqs: int,
+    n_samples: int,
+    n_patients: int,
+) -> dict[str, Any]:
+    calling_label = {
+        "somatic_paired": "Mutect2 (Paired)",
+        "somatic_tumoronly": "Mutect2 (Tumor-Only)",
+        "germline": "GATK HaplotypeCaller",
+    }.get(analysis_mode, "Variant Calling")
+    calling_unit = "patients" if analysis_mode == "somatic_paired" else "samples"
+    calling_total = n_patients if analysis_mode == "somatic_paired" else n_samples
+
+    nodes = [
+        {
+            "id": "inputs",
+            "stage": "inputs",
+            "label": "Verified Inputs",
+            "tool": "FASTQ + BED",
+            "lane": "input",
+            "col": 0,
+            "item_unit": "fastqs",
+            "total_items": n_fastqs,
+            "expected_outputs": [f"{n_fastqs} symlinked FASTQs", f"{n_samples} paired samples"],
+        },
+        {
+            "id": "fastqc",
+            "stage": "fastqc",
+            "label": "FastQC",
+            "tool": "FastQC v0.13",
+            "lane": "qc",
+            "col": 1,
+            "item_unit": "fastqs",
+            "total_items": n_fastqs,
+            "expected_outputs": ["fastqc/*_fastqc.html", "fastqc/*_fastqc.zip"],
+        },
+        {
+            "id": "multiqc",
+            "stage": "multiqc",
+            "label": "MultiQC",
+            "tool": "MultiQC",
+            "lane": "qc",
+            "col": 2,
+            "item_unit": "report",
+            "total_items": 1,
+            "expected_outputs": ["multiqc/multiqc_report.html"],
+        },
+        {
+            "id": "trimming",
+            "stage": "trimming",
+            "label": "Trimmomatic PE",
+            "tool": "Trimmomatic",
+            "lane": "main",
+            "col": 1,
+            "item_unit": "samples",
+            "total_items": n_samples,
+            "expected_outputs": ["trimmed/*_paired.fastq.gz"],
+        },
+        {
+            "id": "alignment",
+            "stage": "alignment",
+            "label": "BWA-MEM + Samtools",
+            "tool": "BWA / Samtools",
+            "lane": "main",
+            "col": 2,
+            "item_unit": "samples",
+            "total_items": n_samples,
+            "expected_outputs": ["bams/*.sorted.bam", "bams/*.sorted.bam.bai"],
+        },
+        {
+            "id": "qc",
+            "stage": "qc",
+            "label": "MapInsights QC",
+            "tool": "MapInsights",
+            "lane": "qc_branch",
+            "col": 3,
+            "item_unit": "samples",
+            "total_items": n_samples,
+            "expected_outputs": ["mapinsights/*_mapinsights_qc.zip"],
+        },
+        {
+            "id": "calling",
+            "stage": "calling",
+            "label": calling_label,
+            "tool": "GATK4 + BCFtools",
+            "lane": "call_branch",
+            "col": 3,
+            "item_unit": calling_unit,
+            "total_items": calling_total,
+            "expected_outputs": ["variants/*.calling.vcf.gz"],
+        },
+        {
+            "id": "annotation",
+            "stage": "annotation",
+            "label": "ANNOVAR + Filter",
+            "tool": "ANNOVAR + Python",
+            "lane": "call_branch",
+            "col": 4,
+            "item_unit": calling_unit,
+            "total_items": calling_total,
+            "expected_outputs": ["annovar/*_exonic_splicing_rare.csv"],
+        },
+        {
+            "id": "report",
+            "stage": "report",
+            "label": "Patient PDF Report",
+            "tool": "ReportLab + MANE",
+            "lane": "final",
+            "col": 5,
+            "item_unit": calling_unit,
+            "total_items": calling_total,
+            "expected_outputs": ["reports/*_report.pdf"],
+        },
+    ]
+    edges = [
+        {"from": "inputs", "to": "fastqc"},
+        {"from": "fastqc", "to": "multiqc"},
+        {"from": "inputs", "to": "trimming"},
+        {"from": "trimming", "to": "alignment"},
+        {"from": "alignment", "to": "qc"},
+        {"from": "alignment", "to": "calling"},
+        {"from": "calling", "to": "annotation"},
+        {"from": "annotation", "to": "report"},
+        {"from": "qc", "to": "report"},
+    ]
+    return {"nodes": nodes, "edges": edges}
+
+
+def verify_and_stage_inputs(
+    project_dir: str,
+    analysis_mode: str,
+    sheet_text: str,
+    bed_bytes: bytes | None = None,
+    bed_filename: str | None = None,
+) -> dict[str, Any]:
+    raw = (sheet_text or "").lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    non_empty = [ln for ln in raw.split("\n") if ln.strip()]
+    errors: list[str] = []
+    row_results: list[dict[str, Any]] = []
+
+    if not non_empty:
+        return {
+            "ok": False,
+            "errors": ["Sample sheet is empty."],
+            "rows": [],
+            "pairs": [],
+            "bed": {"ok": True, "message": "", "regions": 0},
+            "dag": build_workflow_dag(analysis_mode, 0, 0, 0),
+        }
+
+    delim = "\t" if "\t" in non_empty[0] else ","
+    reader = csv.DictReader(io.StringIO("\n".join(non_empty)), delimiter=delim)
+    fieldnames = [c.strip().lower() for c in (reader.fieldnames or [])]
+    missing_cols = [c for c in REQUIRED_COLUMNS if c not in fieldnames]
+    if missing_cols:
+        return {
+            "ok": False,
+            "errors": [f"Missing required column(s): {', '.join(missing_cols)}. Expected: {', '.join(REQUIRED_COLUMNS)}"],
+            "rows": [],
+            "pairs": [],
+            "bed": {"ok": True, "message": "", "regions": 0},
+            "dag": build_workflow_dag(analysis_mode, 0, 0, 0),
+        }
+
+    grouped_paths: dict[tuple[str, str, str], list[str]] = {}
+    seen_basenames: set[str] = set()
+    for row_idx, raw_row in enumerate(reader, start=2):
+        norm = {k.strip().lower(): (v or "").strip().strip("\"'") for k, v in raw_row.items() if k}
+        pid = norm.get("patient_id", "")
+        sname = norm.get("sample_name", "")
+        stype = norm.get("sample_type", "").lower()
+        fpath = norm.get("fastq_path", "")
+        row_errs: list[str] = []
+
+        if not pid:
+            row_errs.append("Missing patient_id")
+        if not sname:
+            row_errs.append("Missing sample_name")
+        if stype not in ("tumor", "normal"):
+            row_errs.append("sample_type must be 'tumor' or 'normal'")
+
+        f_ok, f_msg, size_mb = _check_fastq_file(fpath)
+        if not f_ok:
+            row_errs.append(f_msg)
+        else:
+            bname = os.path.basename(fpath)
+            if bname in seen_basenames:
+                row_errs.append(f"Duplicate FASTQ filename '{bname}' across rows")
+            seen_basenames.add(bname)
+
+        row_results.append(
+            {
+                "row": row_idx,
+                "patient_id": pid,
+                "sample_name": sname,
+                "sample_type": stype,
+                "fastq_path": fpath,
+                "filename": os.path.basename(fpath) if fpath else "",
+                "size_mb": size_mb,
+                "ok": len(row_errs) == 0,
+                "message": "; ".join(row_errs) if row_errs else "Verified",
+            }
+        )
+        if not row_errs:
+            grouped_paths.setdefault((pid, sname, stype), []).append(fpath)
+        else:
+            errors.append(f"Row {row_idx} ({sname or 'unnamed'}): {'; '.join(row_errs)}")
+
+    # Auto-detect R1/R2 pairs within each (patient_id, sample_name, sample_type)
+    sample_records: list[dict[str, Any]] = []
+    for (pid, sname, stype), paths in sorted(grouped_paths.items()):
+        pairs, singles = detect_pairs(paths)
+        if singles:
+            errors.append(
+                f"Sample '{sname}' ({stype}) has unpaired FASTQ(s): {', '.join(os.path.basename(s) for s in singles)}"
+            )
+        if not pairs:
+            errors.append(f"Sample '{sname}' ({stype}) has no valid R1/R2 pair")
+            continue
+        for r1, r2 in pairs:
+            sample_records.append(
+                {
+                    "patient_id": pid,
+                    "sample_name": sname,
+                    "sample_type": stype,
+                    "r1_path": r1,
+                    "r2_path": r2,
+                    "fastq_id": pair_sample_id(r1),
+                }
+            )
+
+    # Check tumor/normal pairing for somatic_paired
+    paired_patients: list[dict[str, Any]] = []
+    by_patient: dict[str, list[dict[str, Any]]] = {}
+    for rec in sample_records:
+        by_patient.setdefault(rec["patient_id"], []).append(rec)
+
+    if analysis_mode == "somatic_paired":
+        for pid, recs in sorted(by_patient.items()):
+            tumors = [r for r in recs if r["sample_type"] == "tumor"]
+            normals = [r for r in recs if r["sample_type"] == "normal"]
+            if not tumors or not normals:
+                errors.append(
+                    f"Patient '{pid}' requires both a 'tumor' and a 'normal' sample for Somatic Paired mode."
+                )
+            else:
+                paired_patients.append(
+                    {
+                        "patient_id": pid,
+                        "tumor_id": tumors[0]["sample_name"],
+                        "tumor_fastq_id": tumors[0]["fastq_id"],
+                        "normal_id": normals[0]["sample_name"],
+                        "normal_fastq_id": normals[0]["fastq_id"],
+                    }
+                )
+    else:
+        for rec in sample_records:
+            paired_patients.append(
+                {
+                    "patient_id": rec["patient_id"],
+                    "tumor_id": rec["sample_name"],
+                    "tumor_fastq_id": rec["fastq_id"],
+                    "normal_id": "",
+                    "normal_fastq_id": "",
+                }
+            )
+
+    bed_ok, bed_msg, bed_regions = validate_bed_bytes(bed_bytes, bed_filename)
+    if not bed_ok:
+        errors.append(f"Target BED: {bed_msg}")
+
+    n_fastqs = sum(2 for _ in sample_records)
+    n_samples = len(sample_records)
+    n_patients = len(paired_patients)
+    dag = build_workflow_dag(analysis_mode, n_fastqs, n_samples, n_patients)
+    ok = len(errors) == 0 and n_samples > 0
+
+    if ok:
+        pdir = Path(project_dir)
+        pdir.mkdir(parents=True, exist_ok=True)
+        # Clean previous FASTQ symlinks before re-staging
+        for existing in pdir.iterdir():
+            if existing.is_symlink() and existing.name.lower().endswith(FASTQ_EXT):
+                existing.unlink(missing_ok=True)
+        for rec in sample_records:
+            for src in (rec["r1_path"], rec["r2_path"]):
+                dst = pdir / os.path.basename(src)
+                if dst.exists() or dst.is_symlink():
+                    dst.unlink(missing_ok=True)
+                os.symlink(src, dst)
+        if bed_bytes:
+            (pdir / "target.bed").write_bytes(bed_bytes)
+        if analysis_mode == "somatic_paired":
+            ss_lines = ["tumor_id\tnormal_id"]
+            for pair in paired_patients:
+                ss_lines.append(f"{pair['tumor_id']}\t{pair['normal_id']}")
+            (pdir / "samplesheet.tsv").write_text("\n".join(ss_lines) + "\n", encoding="utf-8")
+        pt_lines = ["sample_id\tpatient_name"]
+        for rec in sample_records:
+            pt_lines.append(f"{rec['sample_name']}\t{rec['patient_id']}")
+        (pdir / "patients.tsv").write_text("\n".join(pt_lines) + "\n", encoding="utf-8")
+
+        manifest = {
+            "analysis_mode": analysis_mode,
+            "rows": row_results,
+            "samples": sample_records,
+            "pairs": paired_patients,
+            "bed": {"filename": "target.bed" if bed_bytes else None, "regions": bed_regions},
+            "counts": {"fastqs": n_fastqs, "samples": n_samples, "patients": n_patients},
+            "dag": dag,
+        }
+        (pdir / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+    return {
+        "ok": ok,
+        "errors": errors,
+        "rows": row_results,
+        "samples": sample_records,
+        "pairs": paired_patients,
+        "bed": {"ok": bed_ok, "message": bed_msg, "regions": bed_regions},
+        "counts": {"fastqs": n_fastqs, "samples": n_samples, "patients": n_patients},
+        "dag": dag,
+    }
+
+
+def load_manifest(project_dir: str) -> dict[str, Any] | None:
+    mp = Path(project_dir) / MANIFEST_NAME
+    if not mp.is_file():
+        return None
+    try:
+        return json.loads(mp.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _stage_outputs_on_disk(project_dir: str) -> dict[str, list[str]]:
+    pdir = Path(project_dir)
+    out: dict[str, list[str]] = {
+        "inputs": [],
+        "fastqc": [],
+        "multiqc": [],
+        "trimming": [],
+        "alignment": [],
+        "qc": [],
+        "calling": [],
+        "annotation": [],
+        "report": [],
+    }
+    if not pdir.is_dir():
+        return out
+    for f in sorted(pdir.iterdir()):
+        if f.name.lower().endswith(FASTQ_EXT) or f.name.lower().endswith(".bed"):
+            out["inputs"].append(f.name)
+    mapping = [
+        ("fastqc", "fastqc", (".html", ".zip")),
+        ("multiqc", "multiqc", (".html",)),
+        ("trimming", "trimmed", (".fastq.gz", ".fq.gz")),
+        ("alignment", "bams", (".bam", ".bai")),
+        ("qc", "mapinsights", (".zip", ".html")),
+        ("calling", "variants", (".vcf.gz", ".tbi")),
+        ("annotation", "annovar", (".csv", ".vcf")),
+        ("report", "reports", (".pdf",)),
+    ]
+    for stage_key, sub, exts in mapping:
+        sp = pdir / sub
+        if not sp.is_dir():
+            continue
+        for root, dirs, files in os.walk(sp):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for fn in sorted(files):
+                if fn.endswith("_annotated.hg38_subset.csv") or fn.endswith(".annovar_in.vcf"):
+                    continue
+                if fn.lower().endswith(exts):
+                    rel = os.path.relpath(os.path.join(root, fn), project_dir).replace(os.sep, "/")
+                    out[stage_key].append(rel)
+    return out
+
+
+def compute_workflow_state(
+    project_dir: str,
+    analysis_mode: str,
+    project_status: str,
+    retention_policy: str,
+    events: list[Any],
+) -> dict[str, Any]:
+    manifest = load_manifest(project_dir)
+    if manifest and "dag" in manifest:
+        dag = manifest["dag"]
+        counts = manifest.get("counts", {"fastqs": 0, "samples": 0, "patients": 0})
+    else:
+        fqs = [f for f in os.listdir(project_dir) if f.lower().endswith(FASTQ_EXT)] if os.path.isdir(project_dir) else []
+        n_fq = len(fqs)
+        n_sm = max(n_fq // 2, 0)
+        n_pt = max(n_sm // 2, 1) if analysis_mode == "somatic_paired" and n_sm else n_sm
+        counts = {"fastqs": n_fq, "samples": n_sm, "patients": n_pt}
+        dag = build_workflow_dag(analysis_mode, n_fq, n_sm, n_pt)
+
+    # Map Snakemake rule/stage events into our DAG node IDs
+    item_states: dict[str, dict[str, str]] = {n["id"]: {} for n in dag["nodes"]}
+    stage_started: dict[str, str] = {}
+    stage_finished: dict[str, str] = {}
+
+    for ev in events:
+        rule = (getattr(ev, "rule_name", "") or "").strip()
+        stage = (getattr(ev, "stage", "") or "").strip()
+        sample = (getattr(ev, "sample_id", "") or "project").strip()
+        state = (getattr(ev, "state", "") or "").strip()
+        ts = getattr(ev, "created_at", None)
+        ts_iso = ts.isoformat() if ts else ""
+
+        if rule == "patient_pdf":
+            node_id = "report"
+        elif stage in item_states:
+            node_id = stage
+        else:
+            continue
+
+        if rule == "snakemake":
+            continue
+
+        item_states[node_id][sample] = state
+        if state == "running" and node_id not in stage_started:
+            stage_started[node_id] = ts_iso
+        if state in ("completed", "finished", "error"):
+            stage_finished[node_id] = ts_iso
+
+    disk_outputs = _stage_outputs_on_disk(project_dir)
+    enriched_nodes = []
+    for node in dag["nodes"]:
+        nid = node["id"]
+        total = int(node["total_items"])
+        if nid == "inputs":
+            status = "completed" if total > 0 else "queued"
+            processing = 0
+            processed = total
+            failed = 0
+            items = [{"id": f, "state": "completed"} for f in disk_outputs["inputs"]]
+        else:
+            imap = item_states.get(nid, {})
+            processing = sum(1 for s in imap.values() if s == "running")
+            processed = sum(1 for s in imap.values() if s in ("completed", "finished"))
+            failed = sum(1 for s in imap.values() if s in ("error", "failed"))
+            if project_status == "finished" and total > 0 and processed == 0 and disk_outputs.get(nid):
+                processed = total
+            if failed > 0:
+                status = "failed"
+            elif processing > 0:
+                status = "running"
+            elif total > 0 and processed >= total:
+                status = "completed"
+            elif project_status == "finished" and nid == "report" and disk_outputs["report"]:
+                status = "completed"
+                processed = total
+            else:
+                status = "queued"
+            items = [{"id": k, "state": v} for k, v in sorted(imap.items())]
+
+        enriched_nodes.append(
+            {
+                **node,
+                "status": status,
+                "processing_count": processing,
+                "processed_count": min(processed, total) if total > 0 else processed,
+                "failed_count": failed,
+                "started_at": stage_started.get(nid),
+                "finished_at": stage_finished.get(nid),
+                "items": items,
+                "outputs": disk_outputs.get(nid, []),
+            }
+        )
+
+    return {
+        "analysis_mode": analysis_mode,
+        "status": project_status,
+        "retention_policy": retention_policy,
+        "counts": counts,
+        "nodes": enriched_nodes,
+        "edges": dag["edges"],
+    }
+
+
+def apply_retention_policy(project_dir: str, policy: str) -> dict[str, int]:
+    """Delete intermediate files according to keep_all | keep_final_and_bams | final_only."""
+    removed_files = 0
+    if policy == "keep_all" or not os.path.isdir(project_dir):
+        return {"removed_files": 0}
+
+    pdir = Path(project_dir)
+
+    def _rm(p: Path) -> None:
+        nonlocal removed_files
+        if p.is_dir() and not p.is_symlink():
+            for _r, _d, fs in os.walk(p):
+                removed_files += len(fs)
+            shutil.rmtree(p, ignore_errors=True)
+        elif p.exists() or p.is_symlink():
+            p.unlink(missing_ok=True)
+            removed_files += 1
+
+    # Always drop trimmed FASTQs and unfiltered/intermediate VCFs when not keep_all
+    _rm(pdir / "trimmed")
+    variants_dir = pdir / "variants"
+    if variants_dir.is_dir():
+        for fn in variants_dir.iterdir():
+            low = fn.name.lower()
+            if "unfiltered" in low or ".raw." in low or ".flagged." in low or ".pass." in low:
+                _rm(fn)
+
+    if policy == "final_only":
+        _rm(pdir / "bams")
+        ann_dir = pdir / "annovar"
+        if ann_dir.is_dir():
+            for fn in ann_dir.iterdir():
+                if not fn.name.endswith("_exonic_splicing_rare.csv"):
+                    _rm(fn)
+        if variants_dir.is_dir():
+            _rm(variants_dir)
+
+    return {"removed_files": removed_files}

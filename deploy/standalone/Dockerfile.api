@@ -1,0 +1,41 @@
+# syntax=docker/dockerfile:1
+FROM ghcr.io/prefix-dev/pixi:0.41.4-bookworm-slim
+
+ARG APP_UID=1000
+ARG APP_GID=1000
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/backend
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates procps \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN groupadd -g "${APP_GID}" appuser \
+    && useradd -m -u "${APP_UID}" -g "${APP_GID}" -s /usr/sbin/nologin appuser
+
+WORKDIR /app/workflow
+COPY workflow/pixi.toml workflow/pixi.lock* ./
+RUN pixi install -e default && pixi clean cache --yes || pixi install -e default
+
+COPY --chown=${APP_UID}:${APP_GID} workflow /app/workflow
+COPY --chown=${APP_UID}:${APP_GID} backend /app/backend
+
+# Route hardcoded #!/usr/bin/perl (e.g. ANNOVAR coding_change.pl) to Pixi's full Perl
+RUN mkdir -p /app/data/db /app/data/projects /app/data/.tmp /app/resources \
+    && chown -R "${APP_UID}:${APP_GID}" /app \
+    && printf '#!/bin/sh\nexec /app/workflow/.pixi/envs/default/bin/perl "$@"\n' > /usr/bin/perl \
+    && chmod 0755 /usr/bin/perl
+
+ENV PATH="/app/workflow/.pixi/envs/default/bin:/app/resources/annovar:${PATH}"
+
+USER ${APP_UID}:${APP_GID}
+WORKDIR /app/backend
+EXPOSE 8000
+
+HEALTHCHECK --interval=20s --timeout=5s --start-period=15s --retries=3 \
+    CMD /app/workflow/.pixi/envs/default/bin/python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)" || exit 1
+
+CMD ["sh", "-c", "alembic upgrade head && exec /app/workflow/.pixi/envs/default/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000"]

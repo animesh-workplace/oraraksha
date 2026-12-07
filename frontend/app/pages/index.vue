@@ -1,586 +1,359 @@
 <script setup lang="ts">
-const { user } = useAuth()
-const heroFlowcell = useAssetPath('/images/hero-flowcell.jpg')
-const specimenReport = useAssetPath('/images/specimen-report.jpg')
+import type { DagEdge, DagNode } from '~/components/WorkflowLinkerGraph.vue'
 
-const rootRef = ref<HTMLElement | null>(null)
-const caps = ref<{ os: string; compute_mode: string; local_compute_available: boolean } | null>(null)
+interface ProjectSummary {
+  id: number
+  name: string
+  analysis_mode: string
+  status: string
+  progress_pct: number
+  created_at: string
+}
 
-const activeMode = ref<'somatic_paired' | 'somatic_tumoronly' | 'germline'>('somatic_paired')
-const activeStageIdx = ref(0)
-const panelQuery = ref('')
+interface VerifyResponse {
+  ok: boolean
+  errors: string[]
+  rows: Array<{
+    row: number
+    patient_id: string
+    sample_name: string
+    sample_type: string
+    fastq_path: string
+    filename: string
+    size_mb: number
+    ok: boolean
+    message: string
+  }>
+  bed: { ok: boolean; message: string; regions: number }
+  counts: { fastqs: number; samples: number; patients: number }
+  dag: { nodes: DagNode[]; edges: DagEdge[] }
+}
 
-const ANALYSIS_MODES = {
-  somatic_paired: {
-    label: 'Somatic Paired',
-    subtitle: 'Tumor + matched normal subtraction',
-    caller: 'GATK4 Mutect2 (paired) + FilterMutectCalls',
-    panel: 'SOMATIC_PANEL (13 OSCC genes)',
-    filter: 'Tumor DP >= 10, Normal DP >= 8, Tumor AD >= 3, Normal AD == 0, Tumor VAF >= 0.10, SB >= 1',
-    note: 'Requires samplesheet.tsv mapping each tumor_id to its matched normal_id FASTQ pair.',
+const router = useRouter()
+const projectName = ref('')
+const analysisMode = ref<'somatic_paired' | 'somatic_tumoronly' | 'germline'>('somatic_paired')
+const retentionPolicy = ref<'keep_all' | 'keep_final_and_bams' | 'final_only'>('keep_final_and_bams')
+
+const sheetFile = ref<File | null>(null)
+const bedFile = ref<File | null>(null)
+const activeProjectId = ref<number | null>(null)
+const verifying = ref(false)
+const starting = ref(false)
+const actionError = ref('')
+const verifyResult = ref<VerifyResponse | null>(null)
+
+const recentProjects = ref<ProjectSummary[]>([])
+
+const modeOptions = [
+  {
+    value: 'somatic_paired',
+    label: 'Somatic Paired (Tumor + Normal)',
+    description: 'Mutect2 paired calling with matched normal per patient_id',
   },
-  somatic_tumoronly: {
+  {
+    value: 'somatic_tumoronly',
     label: 'Somatic Tumor-Only',
-    subtitle: 'Unmatched tumor calling with gnomAD panel',
-    caller: 'GATK4 Mutect2 + gnomAD hg38 germline resource',
-    panel: 'SOMATIC_PANEL (13 OSCC genes)',
-    filter: 'DP >= 10, AD >= 3, VAF >= 0.10, Forward/Reverse Strand Bias SB >= 1',
-    note: 'Filters common population variants via 1000G < 1% and ranks exonic/splicing calls by VAF.',
+    description: 'Mutect2 tumor-only calling with gnomAD germline resource',
   },
-  germline: {
-    label: 'Germline',
-    subtitle: 'Constitutional variant discovery (v2)',
-    caller: 'GATK4 HaplotypeCaller + VariantFiltration',
-    panel: 'GERMLINE_PANEL (BRCA2 hereditary axis)',
-    filter: 'FS <= 60.0, SOR <= 3.0, Biallelic PASS, DP >= 8, AD >= 3, VAF >= 0.20',
-    note: 'Strips INFO/AC,AF,AN prior to ANNOVAR annotation and highlights germline susceptibility hits.',
+  {
+    value: 'germline',
+    label: 'Germline (HaplotypeCaller)',
+    description: 'GATK4 HaplotypeCaller + VariantFiltration + ANNOVAR',
   },
-} as const
-
-const STAGES = [
-  { key: 'fastqc', num: '01', name: 'FastQC', rule: 'fastqc', desc: 'Per-FASTQ read base quality, GC distribution, and adapter screening in parallel.' },
-  { key: 'multiqc', num: '02', name: 'MultiQC', rule: 'multiqc', desc: 'Aggregates per-sample FastQC metrics into a single interactive HTML dossier.' },
-  { key: 'trimming', num: '03', name: 'Trimmomatic', rule: 'trim_pe', desc: 'TruSeq3-PE adapter clipping, SLIDINGWINDOW:4:20 quality trimming, and MINLEN:36.' },
-  { key: 'alignment', num: '04', name: 'BWA-MEM & SAMtools', rule: 'bwa_align', desc: 'Streams GRCh38.p14 alignment with read-group tags straight into coordinate-sorted BAM + BAI.' },
-  { key: 'qc', num: '05', name: 'MapInsights QC', rule: 'mapinsights_qc', desc: 'On-target depth and MAPQ profiling with automatic samtools coverage fallback.' },
-  { key: 'calling', num: '06', name: 'GATK4 Variant Calling', rule: 'mutect2 / haplotype_caller', desc: 'Runs Mutect2 or HaplotypeCaller across target BED intervals followed by bcftools filtering.' },
-  { key: 'annotation', num: '07', name: 'ANNOVAR + MANE + PDF', rule: 'annovar_annotate -> patient_pdf', desc: 'hg38 functional annotation, rare (<1%) VAF ranking, MANE Select priority, and clinical ReportLab PDF.' },
 ]
 
-const DRIVER_GENES = [
-  { gene: 'TP53', cls: 'Tumour Suppressor', pathway: 'G1/S Checkpoint & Apoptosis', impact: 'Loss of genome stability & apoptosis execution' },
-  { gene: 'CASP8', cls: 'Tumour Suppressor', pathway: 'Extrinsic Apoptotic Cascade', impact: 'Evades death receptor-mediated cell death' },
-  { gene: 'FAT1', cls: 'Tumour Suppressor', pathway: 'Wnt/beta-catenin & Hippo', impact: 'Enhances EMT, invasion, and stemness' },
-  { gene: 'PIK3CA', cls: 'Oncogene', pathway: 'PI3K / AKT / mTOR Signaling', impact: 'Drives cell survival, growth, and metabolism' },
-  { gene: 'NOTCH1', cls: 'Tumour Suppressor', pathway: 'Squamous Differentiation', impact: 'Blocks differentiation, retains stemness' },
-  { gene: 'HRAS', cls: 'Oncogene', pathway: 'RAS / MAPK / ERK Signaling', impact: 'Sustained mitogenic growth (tobacco-linked)' },
-  { gene: 'KMT2B', cls: 'Epigenetic Suppressor', pathway: 'H3K4 Histone Methylation', impact: 'Chromatin silencing of lineage markers' },
-  { gene: 'ARID2', cls: 'Epigenetic Suppressor', pathway: 'SWI/SNF Remodeling', impact: 'Nucleosome & transcriptional dysregulation' },
-  { gene: 'EP300', cls: 'Epigenetic Suppressor', pathway: 'HAT Coactivation', impact: 'Loss of p53 coactivation & control' },
-  { gene: 'FBXW7', cls: 'Tumour Suppressor', pathway: 'Ubiquitin-Proteasome', impact: 'Accumulation of c-Myc & Cyclin E' },
-  { gene: 'BRCA2', cls: 'Tumour Suppressor', pathway: 'HR DNA Repair (Somatic + Germline)', impact: 'Loss of DSB repair, genomic instability' },
-  { gene: 'TGFBR2', cls: 'Tumour Suppressor', pathway: 'Canonical Smad Cytostatic Axis', impact: 'Loss of growth arrest & immune evasion' },
-  { gene: 'CDKN2A', cls: 'Tumour Suppressor', pathway: 'CDK4/6-Rb Cell Cycle Axis', impact: 'Unrestricted G1 to S phase transition' },
+const retentionOptions = [
+  {
+    value: 'keep_final_and_bams',
+    label: 'Keep final outputs + BAMs (Recommended)',
+    description: 'Drops trimmed FASTQs & raw VCFs; keeps BAM viewer, rare CSVs, MultiQC, MapInsights & PDFs.',
+  },
+  {
+    value: 'keep_all',
+    label: 'Keep all intermediate files',
+    description: 'Retains trimmed FASTQs, BAMs, unfiltered/filtered VCFs, ANNOVAR intermediates & reports.',
+  },
+  {
+    value: 'final_only',
+    label: 'Final outputs only (minimal disk)',
+    description: 'Deletes trimmed FASTQs, BAMs & raw VCFs after completion; keeps PDFs, rare CSVs, MultiQC & MapInsights.',
+  },
 ]
 
-const filteredGenes = computed(() => {
-  const q = panelQuery.value.trim().toLowerCase()
-  if (!q) return DRIVER_GENES
-  return DRIVER_GENES.filter(
-    (g) => g.gene.toLowerCase().includes(q) || g.pathway.toLowerCase().includes(q) || g.cls.toLowerCase().includes(q),
-  )
-})
+const templateUrl = computed(() => `${useApiBase()}/templates/samplesheet?mode=${analysisMode.value}`)
 
-onMounted(async () => {
+async function loadProjects() {
   try {
-    caps.value = await apiFetch('/system/capabilities')
+    recentProjects.value = await apiFetch<ProjectSummary[]>('/projects')
   } catch {
-    // ignore if backend offline during static check
+    recentProjects.value = []
   }
-})
+}
 
-useRevealContext(rootRef, ({ gsap }) => {
-  gsap.from('.hero-stagger .word-inner', {
-    yPercent: 108,
-    opacity: 0,
-    duration: 0.72,
-    stagger: 0.045,
-    ease: 'power3.out',
-    clearProps: 'transform,opacity',
-  })
-  gsap.from('.hero-fade', {
-    y: 16,
-    opacity: 0,
-    duration: 0.65,
-    stagger: 0.08,
-    delay: 0.18,
-    ease: 'power2.out',
-    clearProps: 'transform,opacity',
-  })
+onMounted(loadProjects)
 
-  gsap.utils.toArray<HTMLElement>('.scroll-section').forEach((sec) => {
-    const words = sec.querySelectorAll('.word-inner')
-    const blocks = sec.querySelectorAll('.reveal-block')
-    const tl = gsap.timeline({
-      scrollTrigger: {
-        trigger: sec,
-        start: 'top 80%',
-        once: true,
-      },
-    })
-    if (words.length) {
-      tl.from(words, {
-        yPercent: 105,
-        opacity: 0,
-        duration: 0.6,
-        stagger: 0.035,
-        ease: 'power3.out',
-        clearProps: 'transform,opacity',
+function onSheetPicked(ev: Event) {
+  const f = (ev.target as HTMLInputElement).files?.[0] || null
+  sheetFile.value = f
+  verifyResult.value = null
+}
+
+function onBedPicked(ev: Event) {
+  const f = (ev.target as HTMLInputElement).files?.[0] || null
+  bedFile.value = f
+  verifyResult.value = null
+}
+
+async function verifyInputs() {
+  actionError.value = ''
+  if (!sheetFile.value) {
+    actionError.value = 'Please select a sample sheet (TSV or CSV).'
+    return
+  }
+  verifying.value = true
+  try {
+    if (!activeProjectId.value) {
+      const name = projectName.value.trim() || `run_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '_')}`
+      const created = await apiFetch<ProjectSummary>('/projects', {
+        method: 'POST',
+        body: JSON.stringify({ name, analysis_mode: analysisMode.value }),
       })
+      activeProjectId.value = created.id
     }
-    if (blocks.length) {
-      tl.from(
-        blocks,
-        {
-          y: 18,
-          opacity: 0,
-          duration: 0.55,
-          stagger: 0.07,
-          ease: 'power2.out',
-          clearProps: 'transform,opacity',
-        },
-        words.length ? '-=0.35' : 0,
-      )
-    }
-  })
-})
+    const fd = new FormData()
+    fd.append('analysis_mode', analysisMode.value)
+    fd.append('samplesheet', sheetFile.value)
+    if (bedFile.value) fd.append('bed_file', bedFile.value)
+
+    verifyResult.value = await apiFetch<VerifyResponse>(`/projects/${activeProjectId.value}/verify`, {
+      method: 'POST',
+      body: fd,
+    })
+    await loadProjects()
+  } catch (e: any) {
+    actionError.value = e?.message || 'Verification failed'
+  } finally {
+    verifying.value = false
+  }
+}
+
+async function startWorkflow() {
+  if (!activeProjectId.value || !verifyResult.value?.ok) return
+  starting.value = true
+  actionError.value = ''
+  try {
+    await apiFetch(`/projects/${activeProjectId.value}/start`, {
+      method: 'POST',
+      body: JSON.stringify({ mode: 'fresh', retention_policy: retentionPolicy.value }),
+    })
+    await router.push(`/projects/${activeProjectId.value}`)
+  } catch (e: any) {
+    actionError.value = e?.message || 'Could not launch workflow'
+  } finally {
+    starting.value = false
+  }
+}
+
+function badgeColor(st: string): 'neutral' | 'info' | 'success' | 'error' | 'warning' {
+  if (st === 'running') return 'info'
+  if (st === 'finished') return 'success'
+  if (st === 'error') return 'error'
+  if (st === 'queued') return 'warning'
+  return 'neutral'
+}
 </script>
 
 <template>
-  <div ref="rootRef" class="landing-page">
-    <!-- Section 1: Hero Viewport -->
-    <section class="hero-grid" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <div class="eyebrow hero-fade">
-          <SolarIcon name="dna-linear" :size="14" />
-          <span>GRCh38.p14 &middot; Snakemake 8+ &middot; Pixi</span>
-        </div>
-
-        <SplitHeading
-          id="hero-title"
-          tag="h1"
-          class="hero-stagger hero-display"
-          text="Precision oral oncology sequencing, from raw FASTQ to signed clinical dossier."
-          italic-part="clinical dossier"
-        />
-
-        <p class="hero-lead hero-fade">
-          OraRaksha pairs reproducible Snakemake variant calling with a split Web-API and heavy-compute architecture, plus a cross-platform desktop observatory for Linux and Windows.
+  <div class="space-y-8">
+    <!-- Hero Header -->
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          Launch Targeted Sequencing Analysis
+        </h1>
+        <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          Select your workflow, verify host FASTQ paths from your sample sheet, preview the parallel pipeline graph, and run locally.
         </p>
-
-        <div class="hero-actions hero-fade">
-          <NuxtLink v-if="user" class="btn btn-primary" :to="user.role === 'admin' ? '/admin' : '/projects'">
-            <span>Open Workspace</span>
-            <SolarIcon name="arrow-right-linear" :size="16" />
-          </NuxtLink>
-          <template v-else>
-            <NuxtLink class="btn btn-primary" to="/register">
-              <span>Register Researcher</span>
-              <SolarIcon name="arrow-right-linear" :size="16" />
-            </NuxtLink>
-            <NuxtLink class="btn btn-outline" to="/login">
-              <SolarIcon name="lock-keyhole-linear" :size="16" />
-              <span>Sign In</span>
-            </NuxtLink>
-          </template>
-          <a class="btn btn-outline" href="#pipeline-specimen">
-            <span>Inspect Pipeline</span>
-          </a>
-        </div>
-
-        <div class="hero-telemetry hero-fade">
-          <div class="tele-cell">
-            <span class="tele-label">Panel Coverage</span>
-            <strong class="tabular">13 Driver Genes</strong>
-          </div>
-          <div class="tele-cell">
-            <span class="tele-label">Calling Modes</span>
-            <strong class="tabular">Paired &middot; Tumor &middot; Germline</strong>
-          </div>
-          <div class="tele-cell">
-            <span class="tele-label">Upload Protocol</span>
-            <strong class="tabular">25 MB Resumable Chunks</strong>
-          </div>
-          <div v-if="caps" class="tele-cell">
-            <span class="tele-label">Node Runtime</span>
-            <strong class="tabular">{{ caps.os }} ({{ caps.local_compute_available ? 'Local' : 'Remote' }})</strong>
-          </div>
-        </div>
       </div>
+      <UButton :to="templateUrl" external target="_blank" variant="outline" color="primary" size="sm" icon="i-lucide-file-spreadsheet">
+        Download Sample Sheet Template
+      </UButton>
+    </div>
 
-      <div class="hero-visual hero-fade">
-        <div class="editorial-frame hero-photo-frame">
-          <img
-            :src="heroFlowcell"
-            alt="Beveled glass microfluidic DNA sequencing flowcell resting on dark anodized aluminum and warm alabaster laboratory stone"
-            width="1200"
-            height="900"
-            loading="eager"
+    <UAlert v-if="actionError" color="error" variant="subtle" :title="actionError" />
+
+    <!-- Step 1: Workflow & Inputs -->
+    <UCard>
+      <template #header>
+        <div class="flex items-center gap-2.5">
+          <UBadge color="primary" size="sm">1</UBadge>
+          <span class="font-semibold">Workflow &amp; Input Files</span>
+        </div>
+      </template>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="space-y-4">
+          <UFormField label="Run Name" hint="Optional">
+            <UInput v-model="projectName" placeholder="e.g. oral_cohort_batch_01" class="w-full" />
+          </UFormField>
+
+          <UFormField label="Analysis Workflow">
+            <URadioGroup v-model="analysisMode" :items="modeOptions" value-key="value" />
+          </UFormField>
+        </div>
+
+        <div class="space-y-4">
+          <UFormField
+            label="Sample Sheet (TSV / CSV)"
+            description="Columns: patient_id, sample_name, sample_type (tumor|normal), fastq_path"
           >
+            <input
+              type="file"
+              accept=".tsv,.csv,.txt"
+              class="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-teal-600 file:px-3.5 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-teal-700 rounded-lg border border-slate-300 dark:border-slate-700 p-1.5"
+              @change="onSheetPicked"
+            />
+          </UFormField>
+
+          <UFormField label="Target Regions BED File" hint="Optional (.bed)">
+            <input
+              type="file"
+              accept=".bed"
+              class="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:px-3.5 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-slate-800 rounded-lg border border-slate-300 dark:border-slate-700 p-1.5"
+              @change="onBedPicked"
+            />
+          </UFormField>
+
+          <div class="pt-1">
+            <UButton color="primary" :loading="verifying" icon="i-lucide-shield-check" @click="verifyInputs">
+              Verify Host Paths &amp; Build DAG Preview
+            </UButton>
+          </div>
         </div>
       </div>
-    </section>
+    </UCard>
 
-    <!-- Section 2: Analysis Modes -->
-    <section class="landing-section scroll-section" aria-labelledby="modes-heading">
-      <div class="section-header">
-        <div class="section-kicker">01 / Calling Specifications</div>
-        <SplitHeading
-          id="modes-heading"
-          tag="h2"
-          class="section-display"
-          text="Three validated calling modes, one unified pipeline."
-          italic-part="unified pipeline"
+    <!-- Step 2: Verification Diagnostics -->
+    <UCard v-if="verifyResult">
+      <template #header>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <UBadge :color="verifyResult.ok ? 'success' : 'error'" size="sm">2</UBadge>
+            <span class="font-semibold">File Verification &amp; Pairing Check</span>
+          </div>
+          <div class="flex items-center gap-2 text-xs font-mono">
+            <UBadge color="neutral" variant="subtle">{{ verifyResult.counts.fastqs }} FASTQs</UBadge>
+            <UBadge color="neutral" variant="subtle">{{ verifyResult.counts.samples }} Samples</UBadge>
+            <UBadge color="primary" variant="subtle">{{ verifyResult.counts.patients }} Patients</UBadge>
+            <UBadge :color="verifyResult.bed.ok ? 'success' : 'error'" variant="subtle">
+              {{ verifyResult.bed.message }}
+            </UBadge>
+          </div>
+        </div>
+      </template>
+
+      <div v-if="verifyResult.errors.length" class="mb-4 space-y-2">
+        <UAlert
+          v-for="(err, idx) in verifyResult.errors"
+          :key="idx"
+          color="error"
+          variant="subtle"
+          :title="err"
         />
       </div>
 
-      <div class="mode-tabs reveal-block" role="tablist" aria-label="Analysis modes">
-        <button
-          v-for="(m, key) in ANALYSIS_MODES"
-          :key="key"
-          type="button"
-          role="tab"
-          :aria-selected="activeMode === key"
-          class="mode-tab"
-          :class="{ active: activeMode === key }"
-          @click="activeMode = key"
-        >
-          <strong>{{ m.label }}</strong>
-          <span>{{ m.subtitle }}</span>
-        </button>
+      <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+            <tr>
+              <th class="px-3 py-2">Row</th>
+              <th class="px-3 py-2">Patient</th>
+              <th class="px-3 py-2">Sample</th>
+              <th class="px-3 py-2">Type</th>
+              <th class="px-3 py-2">Host FASTQ Path</th>
+              <th class="px-3 py-2">Size</th>
+              <th class="px-3 py-2">Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
+            <tr v-for="r in verifyResult.rows" :key="r.row">
+              <td class="px-3 py-2 text-slate-400">{{ r.row }}</td>
+              <td class="px-3 py-2 font-semibold">{{ r.patient_id }}</td>
+              <td class="px-3 py-2">{{ r.sample_name }}</td>
+              <td class="px-3 py-2">
+                <UBadge :color="r.sample_type === 'tumor' ? 'warning' : 'info'" variant="subtle" size="xs">
+                  {{ r.sample_type || '?' }}
+                </UBadge>
+              </td>
+              <td class="px-3 py-2 max-w-[340px] truncate">{{ r.fastq_path }}</td>
+              <td class="px-3 py-2 whitespace-nowrap">{{ r.size_mb }} MB</td>
+              <td class="px-3 py-2">
+                <UBadge :color="r.ok ? 'success' : 'error'" variant="subtle" size="xs">
+                  {{ r.message }}
+                </UBadge>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </UCard>
+
+    <!-- Step 3: Pre-launch Visual-Linker Flow Diagram & Retention Policy -->
+    <div v-if="verifyResult?.ok" class="space-y-4">
+      <div class="flex items-center gap-2.5">
+        <UBadge color="primary" size="sm">3</UBadge>
+        <h2 class="font-semibold text-base">Workflow Preview &amp; Intermediate Retention</h2>
       </div>
 
-      <div class="panel reveal-block" role="tabpanel">
-        <div class="grid-3">
-          <div>
-            <div class="spec-label">Variant Caller</div>
-            <div class="spec-val">{{ ANALYSIS_MODES[activeMode].caller }}</div>
-          </div>
-          <div>
-            <div class="spec-label">Clinical Gene Panel</div>
-            <div class="spec-val">{{ ANALYSIS_MODES[activeMode].panel }}</div>
-          </div>
-          <div>
-            <div class="spec-label">BCFTools Hard Filter</div>
-            <div class="spec-val tabular" style="font-size: 0.82rem;">{{ ANALYSIS_MODES[activeMode].filter }}</div>
-          </div>
-        </div>
-        <p style="margin: 1rem 0 0; color: var(--ink-muted); font-size: 0.9rem;">
-          {{ ANALYSIS_MODES[activeMode].note }}
-        </p>
-      </div>
-    </section>
+      <WorkflowLinkerGraph
+        :nodes="verifyResult.dag.nodes"
+        :edges="verifyResult.dag.edges"
+        preview-mode
+      />
 
-    <!-- Section 3: 7-Stage Snakemake DAG & 13-Gene Panel Specimen -->
-    <section id="pipeline-specimen" class="landing-section scroll-section" aria-labelledby="dag-heading">
-      <div class="section-header">
-        <div class="section-kicker">02 / Execution Graph &amp; Driver Panel</div>
-        <SplitHeading
-          id="dag-heading"
-          tag="h2"
-          class="section-display"
-          text="Resumable Snakemake orchestration paired with MANE-prioritized annotation."
-          italic-part="MANE-prioritized annotation"
-        />
-      </div>
-
-      <div class="grid-2" style="align-items: start;">
-        <div class="panel reveal-block">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem;">
-            <strong style="font-size: 0.95rem;">7-Stage Snakemake DAG</strong>
-            <span class="pill pill-teal">Live SSE Events</span>
+      <UCard>
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div class="flex-1">
+            <div class="text-sm font-semibold mb-2">Intermediate File Retention</div>
+            <URadioGroup v-model="retentionPolicy" :items="retentionOptions" value-key="value" />
           </div>
-          <div class="stage-list">
-            <button
-              v-for="(st, idx) in STAGES"
-              :key="st.key"
-              type="button"
-              class="stage-row"
-              :class="{ active: activeStageIdx === idx }"
-              @click="activeStageIdx = idx"
+          <div class="flex items-center gap-3">
+            <UButton
+              color="primary"
+              size="lg"
+              :loading="starting"
+              icon="i-lucide-play"
+              @click="startWorkflow"
             >
-              <span class="tabular stage-num">{{ st.num }}</span>
-              <span style="text-align: left; flex: 1;">
-                <strong style="display: block; font-size: 0.9rem;">{{ st.name }}</strong>
-                <code style="font-size: 0.74rem; color: var(--ink-muted);">{{ st.rule }}</code>
-              </span>
-              <SolarIcon name="arrow-right-linear" :size="15" />
-            </button>
-          </div>
-          <div class="panel-well" style="margin-top: 0.9rem;">
-            <div class="spec-label">Stage {{ STAGES[activeStageIdx]?.num }} Detail</div>
-            <p style="margin: 0.25rem 0 0; font-size: 0.88rem;">{{ STAGES[activeStageIdx]?.desc }}</p>
+              Start Workflow
+            </UButton>
           </div>
         </div>
+      </UCard>
+    </div>
 
-        <div class="panel reveal-block">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.9rem; flex-wrap: wrap;">
-            <strong style="font-size: 0.95rem;">Oral Cancer Driver Panel ({{ filteredGenes.length }}/13)</strong>
-            <div style="position: relative; min-width: 200px;">
-              <input
-                v-model="panelQuery"
-                class="field-input"
-                style="padding: 0.36rem 0.65rem; font-size: 0.82rem;"
-                placeholder="Filter gene or pathway..."
-                aria-label="Filter driver genes"
-              >
-            </div>
+    <!-- Recent Runs -->
+    <UCard v-if="recentProjects.length">
+      <template #header>
+        <span class="font-semibold text-sm">Recent Local Runs</span>
+      </template>
+      <div class="divide-y divide-slate-100 dark:divide-slate-800">
+        <NuxtLink
+          v-for="p in recentProjects"
+          :key="p.id"
+          :to="`/projects/${p.id}`"
+          class="flex items-center justify-between gap-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-900/60 px-2 rounded-lg transition"
+        >
+          <div>
+            <div class="font-medium text-sm text-slate-900 dark:text-white">{{ p.name }}</div>
+            <div class="text-xs font-mono text-slate-500">{{ p.analysis_mode }} &middot; #{{ p.id }}</div>
           </div>
-          <div style="max-height: 410px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm);">
-            <table class="data-table">
-              <thead>
-                <tr><th>Gene</th><th>Class</th><th>Pathway</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="g in filteredGenes" :key="g.gene">
-                  <td><strong class="tabular">{{ g.gene }}</strong></td>
-                  <td><span class="pill">{{ g.cls }}</span></td>
-                  <td style="font-size: 0.82rem; color: var(--ink-muted);">{{ g.pathway }}</td>
-                </tr>
-              </tbody>
-            </table>
+          <div class="flex items-center gap-3">
+            <span class="text-xs font-mono text-slate-500">{{ p.progress_pct }}%</span>
+            <UBadge :color="badgeColor(p.status)" variant="subtle" size="xs">{{ p.status }}</UBadge>
           </div>
-        </div>
+        </NuxtLink>
       </div>
-    </section>
-
-    <!-- Section 4: Split Server & Desktop Architecture -->
-    <section class="landing-section scroll-section" aria-labelledby="infra-heading">
-      <div class="section-header">
-        <div class="section-kicker">03 / Compute Topology</div>
-        <SplitHeading
-          id="infra-heading"
-          tag="h2"
-          class="section-display"
-          text="Engineered for heavy Linux compute nodes and universal desktops."
-          italic-part="universal desktops"
-        />
-      </div>
-
-      <div class="grid-2" style="align-items: center;">
-        <div class="editorial-frame reveal-block" style="aspect-ratio: 4 / 3;">
-          <img
-            :src="specimenReport"
-            alt="Minimalist overhead studio photograph of optical glass microscope slides, matte anodized sample tray, and archival paper sheets"
-            width="1200"
-            height="900"
-            loading="lazy"
-          >
-        </div>
-
-        <div style="display: flex; flex-direction: column; gap: 0.9rem;" class="reveal-block">
-          <div class="panel panel-hover">
-            <div style="display: flex; align-items: center; gap: 0.55rem; margin-bottom: 0.35rem;">
-              <SolarIcon name="server-2-linear" :size="18" />
-              <strong>Server A — Web Edge &amp; API Gateway</strong>
-            </div>
-            <p style="margin: 0; font-size: 0.88rem; color: var(--ink-muted);">
-              Runs Nuxt 4 (Bun), FastAPI, PostgreSQL, and Redis behind Anubis PoW and rootless Nginx. Streams 25 MB FASTQ chunks directly onto an <code class="tabular">sshfs</code>/<code class="tabular">rclone</code> mount from Server B.
-            </p>
-          </div>
-
-          <div class="panel panel-hover">
-            <div style="display: flex; align-items: center; gap: 0.55rem; margin-bottom: 0.35rem;">
-              <SolarIcon name="cpu-bolt-linear" :size="18" />
-              <strong>Server B — Heavy Bioinformatics Worker</strong>
-            </div>
-            <p style="margin: 0; font-size: 0.88rem; color: var(--ink-muted);">
-              Runs Celery + Pixi + Snakemake directly on local NVMe storage (zero FUSE overhead for BWA &amp; GATK4), pushing live per-sample progress over an outbound SSH tunnel.
-            </p>
-          </div>
-
-          <div class="panel panel-hover">
-            <div style="display: flex; align-items: center; gap: 0.55rem; margin-bottom: 0.35rem;">
-              <SolarIcon name="laptop-linear" :size="18" />
-              <strong>Desktop — Linux &amp; Windows Universal App</strong>
-            </div>
-            <p style="margin: 0; font-size: 0.88rem; color: var(--ink-muted);">
-              Tauri v2 bundles the Nuxt observatory and local FastAPI sidecar: native <code class="tabular">Pixi + Snakemake</code> on Linux, and zero-WSL2 remote compute + report viewing on Windows.
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Section 5: Final CTA -->
-    <section class="panel-dark landing-cta scroll-section" aria-labelledby="cta-heading">
-      <div style="max-width: 680px;">
-        <div class="section-kicker" style="color: #9bb5cf;">04 / Ready For Analysis</div>
-        <SplitHeading
-          id="cta-heading"
-          tag="h2"
-          class="section-display"
-          style="color: #f6f5f0;"
-          text="Start a somatic or germline sequencing project."
-          italic-part="sequencing project"
-        />
-        <p style="color: #b7c5d3; margin: 0.75rem 0 1.25rem;">
-          Upload paired-end FASTQ reads, validate your samplesheet client-side, and monitor every Snakemake rule in real time.
-        </p>
-        <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
-          <NuxtLink class="btn btn-teal" :to="user ? '/projects' : '/register'">
-            <span>{{ user ? 'Go to Projects' : 'Create Researcher Account' }}</span>
-            <SolarIcon name="arrow-right-linear" :size="16" />
-          </NuxtLink>
-          <NuxtLink class="btn btn-outline" to="/login?role=admin">
-            <SolarIcon name="shield-user-linear" :size="16" />
-            <span>Administrator Sign In</span>
-          </NuxtLink>
-        </div>
-      </div>
-    </section>
+    </UCard>
   </div>
 </template>
-
-<style scoped>
-.hero-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
-  gap: 2.5rem;
-  align-items: center;
-  min-height: calc(100vh - 140px);
-  padding: 1rem 0 2.5rem;
-  border-bottom: 1px solid var(--border);
-}
-
-.hero-display {
-  font-size: clamp(2.4rem, 4.3vw, 3.85rem);
-  margin-top: 1rem;
-}
-
-.hero-lead {
-  font-size: 1.05rem;
-  color: var(--ink-muted);
-  max-width: 56ch;
-  margin: 1.15rem 0 1.4rem;
-}
-
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.7rem;
-}
-
-.hero-telemetry {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 0.75rem;
-  margin-top: 1.75rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--border);
-}
-
-.tele-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-.tele-label {
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--ink-muted);
-}
-
-.hero-photo-frame {
-  aspect-ratio: 4 / 3;
-}
-
-.landing-section {
-  padding: 4rem 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.section-header {
-  max-width: 760px;
-  margin-bottom: 1.8rem;
-}
-
-.section-display {
-  font-size: clamp(1.9rem, 3vw, 2.75rem);
-}
-
-.mode-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.85rem;
-  margin-bottom: 1rem;
-}
-
-.mode-tab {
-  text-align: left;
-  padding: 1rem 1.1rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  color: var(--ink);
-  transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease;
-}
-.mode-tab span {
-  font-size: 0.82rem;
-  color: var(--ink-muted);
-}
-.mode-tab:hover {
-  border-color: var(--border-strong);
-  transform: translateY(-1px);
-}
-.mode-tab.active {
-  border-color: var(--teal);
-  background: var(--teal-soft);
-}
-
-.spec-label {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--ink-muted);
-  margin-bottom: 0.25rem;
-}
-.spec-val {
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.stage-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.stage-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.6rem 0.75rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
-  cursor: pointer;
-  transition: border-color 0.14s ease, background 0.14s ease;
-}
-.stage-row:hover {
-  background: var(--surface-well);
-}
-.stage-row.active {
-  border-color: var(--teal);
-  background: var(--teal-soft);
-}
-.stage-num {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--teal-dark);
-}
-
-.landing-cta {
-  margin-top: 3.5rem;
-  padding: 2.5rem;
-}
-
-@media (max-width: 960px) {
-  .hero-grid {
-    grid-template-columns: 1fr;
-    min-height: auto;
-    padding-top: 0.5rem;
-  }
-  .mode-tabs {
-    grid-template-columns: 1fr;
-  }
-}
-</style>

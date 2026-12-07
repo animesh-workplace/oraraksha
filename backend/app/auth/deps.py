@@ -31,7 +31,19 @@ def _extract_token(request: Request) -> str | None:
     return request.cookies.get(settings.cookie_name)
 
 
+def _get_or_create_local_principal(db: Session) -> AuthPrincipal:
+    user = db.query(User).filter(User.username == "local").first()
+    if user is None:
+        user = User(username="local", password_hash="standalone-no-login", role="admin", is_active=True)
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    return AuthPrincipal(id=user.id, username=user.username, role=user.role, is_admin=True)
+
+
 def get_current_principal(request: Request, db: DbDep) -> AuthPrincipal:
+    if settings.auth_disabled:
+        return _get_or_create_local_principal(db)
     token = _extract_token(request)
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")

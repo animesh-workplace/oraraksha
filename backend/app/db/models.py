@@ -35,6 +35,7 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     analysis_mode: Mapped[str] = mapped_column(String(40), nullable=False)
     bed_file: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    retention_policy: Mapped[str] = mapped_column(String(32), nullable=False, default="keep_final_and_bams")
     directory: Mapped[str] = mapped_column(String(600), nullable=False, default="")
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="created")
     current_stage: Mapped[str | None] = mapped_column(String(50), nullable=True)

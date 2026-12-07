@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     admin_username: str = "Admin"
     admin_password_hash: str = ""
     require_admin_approval: bool = False
+    auth_disabled: bool = False
+    host_home: str = ""
 
     # Storage & workflow paths
     # On Server A: point data_dir/projects_dir to the sshfs/rclone mount from Server B.
