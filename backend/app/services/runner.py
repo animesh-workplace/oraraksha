@@ -158,6 +158,12 @@ def execute_snakemake_job(project_id: int, job_run_id: int, mode: str = "fresh")
     stop_p = _stop_flag(project_dir)
     if stop_p.exists():
         stop_p.unlink(missing_ok=True)
+    # Clear stale Snakemake locks left by a prior crash or kill signal before starting/resuming
+    locks_dir = Path(project_dir) / ".snakemake" / "locks"
+    if locks_dir.is_dir():
+        for lock_file in locks_dir.iterdir():
+            if lock_file.is_file():
+                lock_file.unlink(missing_ok=True)
     if mode == "fresh":
         reset_project_outputs(project_dir)
 
