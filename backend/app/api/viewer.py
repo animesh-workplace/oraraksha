@@ -16,9 +16,10 @@ from fastapi.responses import Response, StreamingResponse
 
 from app.api.projects import get_owned_project
 from app.auth.deps import CurrentUserDep, DbDep
+from app.config import settings
 from app.services.storage import safe_project_file
 
-router = APIRouter(prefix="/projects/{pid}", tags=["viewer"])
+router = APIRouter(tags=["viewer"])
 
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 _REGION_RE = re.compile(r"^[A-Za-z0-9._-]+(?::\d+(?:-\d+)?)?$")
@@ -36,27 +37,14 @@ def _file_chunk_iterator(path: Path, start: int, length: int, chunk_size: int = 
             yield data
 
 
-@router.api_route("/files/{relpath:path}", methods=["GET", "HEAD"])
-def stream_project_file(
-    pid: int,
-    relpath: str,
-    request: Request,
-    principal: CurrentUserDep,
-    db: DbDep,
-    download: int = Query(0),
-) -> Response:
-    proj = get_owned_project(db, principal, pid)
-    target = safe_project_file(proj.directory, relpath)
-    if target is None:
-        raise HTTPException(status_code=404, detail="File not found")
-
+def _serve_ranged_file(target: Path, request: Request, download: int = 0) -> Response:
     file_size = target.stat().st_size
     low = target.name.lower()
     if low.endswith(".pdf"):
         media_type = "application/pdf"
     elif low.endswith(".html"):
         media_type = "text/html; charset=utf-8"
-    elif low.endswith((".bam", ".bai", ".gz", ".tbi")):
+    elif low.endswith((".bam", ".bai", ".gz", ".tbi", ".fa", ".fai")):
         media_type = "application/octet-stream"
     else:
         media_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
@@ -116,7 +104,33 @@ def stream_project_file(
     )
 
 
-@router.get("/preview/fastq")
+@router.api_route("/reference/hg38/{filename}", methods=["GET", "HEAD"])
+def stream_reference_file(filename: str, request: Request, principal: CurrentUserDep) -> Response:
+    if filename not in ("GRCh38.p14.genome.fa", "GRCh38.p14.genome.fa.fai"):
+        raise HTTPException(status_code=404, detail="Reference file not allowed")
+    target = Path(settings.resources_dir) / "hg38" / filename
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Reference file not found")
+    return _serve_ranged_file(target, request, download=0)
+
+
+@router.api_route("/projects/{pid}/files/{relpath:path}", methods=["GET", "HEAD"])
+def stream_project_file(
+    pid: int,
+    relpath: str,
+    request: Request,
+    principal: CurrentUserDep,
+    db: DbDep,
+    download: int = Query(0),
+) -> Response:
+    proj = get_owned_project(db, principal, pid)
+    target = safe_project_file(proj.directory, relpath)
+    if target is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    return _serve_ranged_file(target, request, download=download)
+
+
+@router.get("/projects/{pid}/preview/fastq")
 def preview_fastq(
     pid: int,
     principal: CurrentUserDep,
@@ -179,7 +193,7 @@ def preview_fastq(
     }
 
 
-@router.get("/preview/bam")
+@router.get("/projects/{pid}/preview/bam")
 def preview_bam(
     pid: int,
     principal: CurrentUserDep,
@@ -272,7 +286,7 @@ def preview_bam(
     }
 
 
-@router.get("/preview/table")
+@router.get("/projects/{pid}/preview/table")
 def preview_table(
     pid: int,
     principal: CurrentUserDep,
