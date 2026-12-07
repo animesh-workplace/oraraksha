@@ -60,8 +60,8 @@ watch(() => [props.open, props.path], () => {
       <div v-if="path" class="space-y-3">
         <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
           <span class="font-mono text-xs text-slate-500 truncate">{{ path }}</span>
-          <UButton :to="fileUrl" target="_blank" external size="xs" variant="outline" color="neutral" icon="i-lucide-download">
-            Download / Open Raw
+          <UButton :to="`${fileUrl}?download=1`" target="_blank" external size="xs" variant="outline" color="neutral" icon="i-lucide-download">
+            Download
           </UButton>
         </div>
 
