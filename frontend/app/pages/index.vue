@@ -1,15 +1,6 @@
 <script setup lang="ts">
 import type { DagEdge, DagNode } from '~/components/WorkflowLinkerGraph.vue'
 
-interface ProjectSummary {
-  id: number
-  name: string
-  analysis_mode: string
-  status: string
-  progress_pct: number
-  created_at: string
-}
-
 interface VerifyResponse {
   ok: boolean
   errors: string[]
@@ -42,64 +33,62 @@ const starting = ref(false)
 const actionError = ref('')
 const verifyResult = ref<VerifyResponse | null>(null)
 
-const recentProjects = ref<ProjectSummary[]>([])
-
 const modeOptions = [
   {
-    value: 'somatic_paired',
-    label: 'Somatic Paired (Tumor + Normal)',
-    description: 'Mutect2 paired calling with matched normal per patient_id',
+    value: 'somatic_paired' as const,
+    label: 'Somatic Paired',
+    badge: 'Tumor + Normal',
+    icon: 'i-lucide-git-compare',
+    description: 'Mutect2 paired somatic calling with matched normal per patient_id.',
   },
   {
-    value: 'somatic_tumoronly',
+    value: 'somatic_tumoronly' as const,
     label: 'Somatic Tumor-Only',
-    description: 'Mutect2 tumor-only calling with gnomAD germline resource',
+    badge: 'Single Sample',
+    icon: 'i-lucide-microscope',
+    description: 'Mutect2 tumor-only calling filtered against gnomAD germline resource.',
   },
   {
-    value: 'germline',
-    label: 'Germline (HaplotypeCaller)',
-    description: 'GATK4 HaplotypeCaller + VariantFiltration + ANNOVAR',
+    value: 'germline' as const,
+    label: 'Germline',
+    badge: 'HaplotypeCaller',
+    icon: 'i-lucide-dna',
+    description: 'GATK4 HaplotypeCaller + VariantFiltration + ANNOVAR rare exonic calls.',
   },
 ]
 
 const retentionOptions = [
   {
-    value: 'keep_final_and_bams',
-    label: 'Keep final outputs + BAMs (Recommended)',
+    value: 'keep_final_and_bams' as const,
+    label: 'Final Outputs + BAMs',
+    badge: 'Recommended',
+    icon: 'i-lucide-layers',
     description: 'Drops trimmed FASTQs & raw VCFs; keeps BAM viewer, rare CSVs, MultiQC, MapInsights & PDFs.',
   },
   {
-    value: 'keep_all',
-    label: 'Keep all intermediate files',
+    value: 'keep_all' as const,
+    label: 'Keep All Files',
+    badge: 'Full Archive',
+    icon: 'i-lucide-hard-drive',
     description: 'Retains trimmed FASTQs, BAMs, unfiltered/filtered VCFs, ANNOVAR intermediates & reports.',
   },
   {
-    value: 'final_only',
-    label: 'Final outputs only (minimal disk)',
+    value: 'final_only' as const,
+    label: 'Final Outputs Only',
+    badge: 'Minimal Disk',
+    icon: 'i-lucide-sparkles',
     description: 'Deletes trimmed FASTQs, BAMs & raw VCFs after completion; keeps PDFs, rare CSVs, MultiQC & MapInsights.',
   },
 ]
 
 const templateUrl = computed(() => `${useApiBase()}/templates/samplesheet?mode=${analysisMode.value}`)
 
-async function loadProjects() {
-  try {
-    recentProjects.value = await apiFetch<ProjectSummary[]>('/projects')
-  } catch {
-    recentProjects.value = []
-  }
-}
-
-onMounted(loadProjects)
-
-function onSheetPicked(ev: Event) {
-  const f = (ev.target as HTMLInputElement).files?.[0] || null
+function onSheetChanged(f: File | null) {
   sheetFile.value = f
   verifyResult.value = null
 }
 
-function onBedPicked(ev: Event) {
-  const f = (ev.target as HTMLInputElement).files?.[0] || null
+function onBedChanged(f: File | null) {
   bedFile.value = f
   verifyResult.value = null
 }
@@ -107,14 +96,14 @@ function onBedPicked(ev: Event) {
 async function verifyInputs() {
   actionError.value = ''
   if (!sheetFile.value) {
-    actionError.value = 'Please select a sample sheet (TSV or CSV).'
+    actionError.value = 'Please drop or select a sample sheet (TSV or CSV).'
     return
   }
   verifying.value = true
   try {
     if (!activeProjectId.value) {
       const name = projectName.value.trim() || `run_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '_')}`
-      const created = await apiFetch<ProjectSummary>('/projects', {
+      const created = await apiFetch<{ id: number }>('/projects', {
         method: 'POST',
         body: JSON.stringify({ name, analysis_mode: analysisMode.value }),
       })
@@ -129,7 +118,6 @@ async function verifyInputs() {
       method: 'POST',
       body: fd,
     })
-    await loadProjects()
   } catch (e: any) {
     actionError.value = e?.message || 'Verification failed'
   } finally {
@@ -153,26 +141,18 @@ async function startWorkflow() {
     starting.value = false
   }
 }
-
-function badgeColor(st: string): 'neutral' | 'info' | 'success' | 'error' | 'warning' {
-  if (st === 'running') return 'info'
-  if (st === 'finished') return 'success'
-  if (st === 'error') return 'error'
-  if (st === 'queued') return 'warning'
-  return 'neutral'
-}
 </script>
 
 <template>
   <div class="space-y-8">
-    <!-- Hero Header -->
+    <!-- Header -->
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          Launch Targeted Sequencing Analysis
+          New Sequencing Analysis
         </h1>
         <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Select your workflow, verify host FASTQ paths from your sample sheet, preview the parallel pipeline graph, and run locally.
+          Choose a workflow, drop your host-path sample sheet &amp; BED file, verify inputs, and monitor live progress.
         </p>
       </div>
       <UButton :to="templateUrl" external target="_blank" variant="outline" color="primary" size="sm" icon="i-lucide-file-spreadsheet">
@@ -182,7 +162,7 @@ function badgeColor(st: string): 'neutral' | 'info' | 'success' | 'error' | 'war
 
     <UAlert v-if="actionError" color="error" variant="subtle" :title="actionError" />
 
-    <!-- Step 1: Workflow & Inputs -->
+    <!-- Step 1: Workflow Cards & FilePond Inputs -->
     <UCard>
       <template #header>
         <div class="flex items-center gap-2.5">
@@ -191,44 +171,78 @@ function badgeColor(st: string): 'neutral' | 'info' | 'success' | 'error' | 'war
         </div>
       </template>
 
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div class="space-y-4">
-          <UFormField label="Run Name" hint="Optional">
-            <UInput v-model="projectName" placeholder="e.g. oral_cohort_batch_01" class="w-full" />
-          </UFormField>
+      <div class="space-y-6">
+        <UFormField label="Analysis Name" hint="Optional">
+          <UInput v-model="projectName" placeholder="e.g. oral_cohort_batch_01" class="max-w-md" />
+        </UFormField>
 
-          <UFormField label="Analysis Workflow">
-            <URadioGroup v-model="analysisMode" :items="modeOptions" value-key="value" />
-          </UFormField>
+        <!-- Single-Select Workflow Cards -->
+        <div>
+          <div class="text-sm font-medium text-slate-700 dark:text-slate-300 mb-2.5">Select Workflow</div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <button
+              v-for="opt in modeOptions"
+              :key="opt.value"
+              type="button"
+              class="text-left rounded-xl border p-4 transition cursor-pointer relative"
+              :class="analysisMode === opt.value
+                ? 'border-teal-500 ring-2 ring-teal-500/30 bg-teal-50/50 dark:bg-teal-950/30'
+                : 'border-slate-200 dark:border-slate-800 hover:border-teal-400 bg-white dark:bg-slate-900'"
+              @click="analysisMode = opt.value; verifyResult = null"
+            >
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <div class="inline-flex items-center gap-2">
+                  <span
+                    class="inline-flex h-8 w-8 items-center justify-center rounded-lg"
+                    :class="analysisMode === opt.value ? 'bg-teal-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'"
+                  >
+                    <UIcon :name="opt.icon" class="h-4 w-4" />
+                  </span>
+                  <span class="font-semibold text-sm text-slate-900 dark:text-white">{{ opt.label }}</span>
+                </div>
+                <UIcon
+                  v-if="analysisMode === opt.value"
+                  name="i-lucide-circle-check"
+                  class="h-4 w-4 text-teal-600 dark:text-teal-400 shrink-0"
+                />
+              </div>
+              <UBadge color="neutral" variant="subtle" size="xs" class="mb-2">{{ opt.badge }}</UBadge>
+              <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{{ opt.description }}</p>
+            </button>
+          </div>
         </div>
 
-        <div class="space-y-4">
-          <UFormField
-            label="Sample Sheet (TSV / CSV)"
-            description="Columns: patient_id, sample_name, sample_type (tumor|normal), fastq_path"
-          >
-            <input
-              type="file"
-              accept=".tsv,.csv,.txt"
-              class="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-teal-600 file:px-3.5 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-teal-700 rounded-lg border border-slate-300 dark:border-slate-700 p-1.5"
-              @change="onSheetPicked"
-            />
-          </UFormField>
-
-          <UFormField label="Target Regions BED File" hint="Optional (.bed)">
-            <input
-              type="file"
-              accept=".bed"
-              class="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:px-3.5 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-slate-800 rounded-lg border border-slate-300 dark:border-slate-700 p-1.5"
-              @change="onBedPicked"
-            />
-          </UFormField>
-
-          <div class="pt-1">
-            <UButton color="primary" :loading="verifying" icon="i-lucide-shield-check" @click="verifyInputs">
-              Verify Host Paths &amp; Build DAG Preview
-            </UButton>
+        <!-- FilePond Dropzones -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div>
+            <div class="text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Sample Sheet (TSV / CSV)</div>
+            <p class="text-xs text-slate-500 mb-2">Columns: <code class="font-mono">patient_id, sample_name, sample_type, fastq_path</code></p>
+            <ClientOnly>
+              <FilePondField
+                accept=".tsv,.csv,.txt"
+                label-idle='Drop sample sheet here or <span class="filepond--label-action">Browse</span>'
+                @change="onSheetChanged"
+              />
+            </ClientOnly>
           </div>
+
+          <div>
+            <div class="text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Target Regions BED <span class="text-xs text-slate-400 font-normal">(Optional)</span></div>
+            <p class="text-xs text-slate-500 mb-2">Targeted capture intervals (<code class="font-mono">.bed</code>)</p>
+            <ClientOnly>
+              <FilePondField
+                accept=".bed"
+                label-idle='Drop target.bed here or <span class="filepond--label-action">Browse</span>'
+                @change="onBedChanged"
+              />
+            </ClientOnly>
+          </div>
+        </div>
+
+        <div class="flex justify-end">
+          <UButton color="primary" size="md" :loading="verifying" icon="i-lucide-shield-check" @click="verifyInputs">
+            Verify Host Paths &amp; Build Workflow Preview
+          </UButton>
         </div>
       </div>
     </UCard>
@@ -298,7 +312,7 @@ function badgeColor(st: string): 'neutral' | 'info' | 'success' | 'error' | 'war
       </div>
     </UCard>
 
-    <!-- Step 3: Pre-launch Visual-Linker Flow Diagram & Retention Policy -->
+    <!-- Step 3: Pre-launch Flow Diagram & Single-Select Retention Cards -->
     <div v-if="verifyResult?.ok" class="space-y-4">
       <div class="flex items-center gap-2.5">
         <UBadge color="primary" size="sm">3</UBadge>
@@ -312,12 +326,38 @@ function badgeColor(st: string): 'neutral' | 'info' | 'success' | 'error' | 'war
       />
 
       <UCard>
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div class="flex-1">
-            <div class="text-sm font-semibold mb-2">Intermediate File Retention</div>
-            <URadioGroup v-model="retentionPolicy" :items="retentionOptions" value-key="value" />
+        <div class="space-y-5">
+          <div>
+            <div class="text-sm font-semibold mb-3">Intermediate File Retention</div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              <button
+                v-for="opt in retentionOptions"
+                :key="opt.value"
+                type="button"
+                class="text-left rounded-xl border p-4 transition cursor-pointer"
+                :class="retentionPolicy === opt.value
+                  ? 'border-teal-500 ring-2 ring-teal-500/30 bg-teal-50/50 dark:bg-teal-950/30'
+                  : 'border-slate-200 dark:border-slate-800 hover:border-teal-400 bg-white dark:bg-slate-900'"
+                @click="retentionPolicy = opt.value"
+              >
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                  <div class="inline-flex items-center gap-2">
+                    <UIcon :name="opt.icon" class="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                    <span class="font-semibold text-sm text-slate-900 dark:text-white">{{ opt.label }}</span>
+                  </div>
+                  <UIcon
+                    v-if="retentionPolicy === opt.value"
+                    name="i-lucide-circle-check"
+                    class="h-4 w-4 text-teal-600 dark:text-teal-400 shrink-0"
+                  />
+                </div>
+                <UBadge color="neutral" variant="subtle" size="xs" class="mb-2">{{ opt.badge }}</UBadge>
+                <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{{ opt.description }}</p>
+              </button>
+            </div>
           </div>
-          <div class="flex items-center gap-3">
+
+          <div class="flex justify-end">
             <UButton
               color="primary"
               size="lg"
@@ -331,29 +371,5 @@ function badgeColor(st: string): 'neutral' | 'info' | 'success' | 'error' | 'war
         </div>
       </UCard>
     </div>
-
-    <!-- Recent Runs -->
-    <UCard v-if="recentProjects.length">
-      <template #header>
-        <span class="font-semibold text-sm">Recent Local Runs</span>
-      </template>
-      <div class="divide-y divide-slate-100 dark:divide-slate-800">
-        <NuxtLink
-          v-for="p in recentProjects"
-          :key="p.id"
-          :to="`/projects/${p.id}`"
-          class="flex items-center justify-between gap-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-900/60 px-2 rounded-lg transition"
-        >
-          <div>
-            <div class="font-medium text-sm text-slate-900 dark:text-white">{{ p.name }}</div>
-            <div class="text-xs font-mono text-slate-500">{{ p.analysis_mode }} &middot; #{{ p.id }}</div>
-          </div>
-          <div class="flex items-center gap-3">
-            <span class="text-xs font-mono text-slate-500">{{ p.progress_pct }}%</span>
-            <UBadge :color="badgeColor(p.status)" variant="subtle" size="xs">{{ p.status }}</UBadge>
-          </div>
-        </NuxtLink>
-      </div>
-    </UCard>
   </div>
 </template>
