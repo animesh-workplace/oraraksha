@@ -18,7 +18,6 @@ Replace this placeholder with a concise description of what this project does, w
 - MANDATORY RELEASE RULE: Always explain all changes clearly to the user and verify desktop builds locally BEFORE pushing anything to GitHub. Never push unannounced.
 
 ## Notes
-- Linked OraRaksha Standalone to parent nibmg-nginx (/oraraksha/ -> 127.0.0.1:8088, /oraraksha/api/ + WebSockets -> 127.0.0.1:8089, /orarakhsha -> 301 /oraraksha/) and rebuilt standalone web with NUXT_APP_BASE_URL=/oraraksha/.
 - Fixed inline PDF/HTML viewing (registered viewer.router before downloads.router so /files/ serves Content-Disposition: inline by default and ?download=1 for attachments) and enabled native VisualLinker block dragging in WorkflowLinkerGraph.vue.
 - Auto-clear stale .snakemake/locks/* in backend/app/services/runner.py before launching/resuming Snakemake so resuming a killed/failed workflow never blocks on stale directory locks.
 - Fixed Lucide client icon bundle (63 icons bundled locally, fixed plus-circle/check-circle-2/trash-2 names), replaced empty Gosling BAM tab with native Coverage + Read Alignment Tracks view ('Tabular' / 'Tracks'), redesigned index page with FilePond dropzones and single-select workflow/retention...
@@ -28,28 +27,29 @@ Replace this placeholder with a concise description of what this project does, w
 - Desktop Tauri v2 gotchas solved: (1) bundle.icon must be explicitly declared in desktop/src-tauri/tauri.conf.json for Linux AppImage linuxdeploy; (2) Windows/macOS/Linux launcher auto-installs Podman + standalone docker-compose + uv/hf CLI and mounts HOST_HOME to /host_home on Windows; (3) Linux...
 - New feature: feat(desktop): suppress Windows console popups, add 5-step setup UI & Windows-only v0.1.2 release [desktop/src-tauri/src/main.rs]
 - Tauri v2 ACL is deny-by-default: desktop/src-tauri/capabilities/default.json MUST grant core:default + core:event:default to window 'main', otherwise window.__TAURI__.event.listen() rejects and blocks logs/step updates.
+- Windows Podman gotcha: running 'podman machine start' under Win32 CREATE_NO_WINDOW causes 'your 131072x1 screen size is bogus' and kills win-sshproxy.exe. Solution: run podman machine init/start via PowerShell Start-Process -WindowStyle Hidden (allocates a real hidden console) and check 'podman...
 
 ## Key files
 - `desktop/src-tauri/tauri.conf.json`
 - `desktop/src-tauri/src/main.rs`
+- `desktop/src-tauri/Cargo.toml`
+- `desktop/package.json`
+- `desktop/ui/index.html`
+- `desktop/src-tauri/Cargo.lock`
 - `backend/app/services/runner.py`
 - `workflow/rules/qc_trim.smk`
 - `deploy/standalone/compose.yml`
 - `deploy/desktop/compose.yml`
-- `desktop/src-tauri/Cargo.toml`
-- `desktop/ui/index.html`
-- `desktop/package.json`
-- `desktop/src-tauri/Cargo.lock`
+- `desktop/src-tauri/capabilities/default.json`
 - `/app/data/.tmp`
-- `infra/gatus-config.yaml`
 - `infra/nginx/portals.d/oraraksha.conf`
+- `infra/gatus-config.yaml`
 - `deploy/server-a/docker-compose.yml`
 - `FilePondUploader.vue`
 - `default.yaml`
 - `install-standalone.sh`
 - `Gosling.js`
 - `WorkflowLinkerGraph.vue`
-- `Bamqc.html`
 
 ## Open questions
 - None logged yet.

@@ -272,9 +272,90 @@ fn ensure_compose_provider(app: &AppHandle, bin_dir: &Path, path_env: &str) -> R
     }
 }
 
-fn ensure_podman_machine(app: &AppHandle, path_env: &str) -> Result<(), String> {
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(target_os = "windows")]
+fn run_windows_hidden_console(app: &AppHandle, exe: &str, args: &[&str], tmp_dir: &Path, path_env: &str) -> Result<(), String> {
+    // Podman's win-sshproxy.exe & WSL PTY fail under CREATE_NO_WINDOW ("131072x1 screen size is bogus").
+    // PowerShell Start-Process -WindowStyle Hidden allocates a real hidden console (SW_HIDE) with zero visible window.
+    let out_file = tmp_dir.join("podman_step_out.log");
+    let err_file = tmp_dir.join("podman_step_err.log");
+    let _ = fs::remove_file(&out_file);
+    let _ = fs::remove_file(&err_file);
+
+    let arg_list = args
+        .iter()
+        .map(|a| format!("'{}'", a.replace('\'', "''")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let ps_script = format!(
+        "$p = Start-Process -FilePath '{}' -ArgumentList @({}) -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput '{}' -RedirectStandardError '{}'; exit $p.ExitCode",
+        exe.replace('\'', "''"),
+        arg_list,
+        out_file.to_string_lossy().replace('\'', "''"),
+        err_file.to_string_lossy().replace('\'', "''"),
+    );
+    let mut ps = new_cmd("powershell");
+    ps.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_script])
+        .env("PATH", path_env);
+    let status = ps.status().map_err(|e| format!("Failed to launch PowerShell helper: {e}"))?;
+
+    let stdout_txt = fs::read_to_string(&out_file).unwrap_or_default();
+    let stderr_txt = fs::read_to_string(&err_file).unwrap_or_default();
+    for line in stdout_txt.lines() {
+        emit_log(app, line);
+    }
+    for line in stderr_txt.lines() {
+        emit_log(app, line);
+    }
+
+    if !status.success() {
+        let details = if !stderr_txt.trim().is_empty() {
+            stderr_txt.trim().to_string()
+        } else if !stdout_txt.trim().is_empty() {
+            stdout_txt.trim().to_string()
+        } else {
+            "No output captured".to_string()
+        };
+        return Err(format!("Command failed ({status}):\n{details}"));
+    }
+    Ok(())
+}
+
+fn ensure_podman_machine(app: &AppHandle, tmp_dir: &Path, path_env: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
     {
+        if cmd_ok("podman", &["info"], path_env) {
+            emit_step(app, 2, "active", "Podman Linux VM is already running.");
+            return Ok(());
+        }
+        emit_step(app, 2, "active", "Checking Podman Linux VM...");
+        let list_out = new_cmd("podman")
+            .args(["machine", "list", "--quiet"])
+            .env("PATH", path_env)
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        if list_out.is_empty() {
+            emit_step(app, 2, "active", "Creating Podman Linux VM (first run, 1–2 min)...");
+            run_windows_hidden_console(app, "podman.exe", &["machine", "init"], tmp_dir, path_env)?;
+        }
+        emit_step(app, 2, "active", "Starting Podman Linux VM...");
+        if let Err(first_err) = run_windows_hidden_console(app, "podman.exe", &["machine", "start"], tmp_dir, path_env) {
+            if !first_err.to_lowercase().contains("already running") {
+                emit_log(app, "Podman VM start reported an issue; resetting VM state and retrying once...");
+                let _ = run_windows_hidden_console(app, "podman.exe", &["machine", "stop"], tmp_dir, path_env);
+                run_windows_hidden_console(app, "podman.exe", &["machine", "start"], tmp_dir, path_env)?;
+            }
+        }
+        if !cmd_ok("podman", &["info"], path_env) {
+            return Err("Podman VM started, but 'podman info' is still unreachable. Try restarting Windows if WSL2 was just enabled.".into());
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = tmp_dir;
+        if cmd_ok("podman", &["info"], path_env) {
+            return Ok(());
+        }
         emit_step(app, 2, "active", "Checking Podman Linux VM...");
         let list_out = new_cmd("podman")
             .args(["machine", "list", "--quiet"])
@@ -285,7 +366,6 @@ fn ensure_podman_machine(app: &AppHandle, path_env: &str) -> Result<(), String> 
         if list_out.is_empty() {
             emit_step(app, 2, "active", "Creating Podman Linux VM (first run, 1–2 min)...");
             let mut init = new_cmd("podman");
-            // On Windows WSL2 dynamically shares host CPUs/RAM; avoid hardcoding --memory/--cpus that can fail on smaller laptops
             init.args(["machine", "init"]).env("PATH", path_env);
             run_streaming(app, init)?;
         }
@@ -293,7 +373,6 @@ fn ensure_podman_machine(app: &AppHandle, path_env: &str) -> Result<(), String> 
         let mut start = new_cmd("podman");
         start.args(["machine", "start"]).env("PATH", path_env);
         if let Err(e) = run_streaming(app, start) {
-            // "already running" is not an error
             if !e.to_lowercase().contains("already running") {
                 return Err(e);
             }
@@ -301,6 +380,7 @@ fn ensure_podman_machine(app: &AppHandle, path_env: &str) -> Result<(), String> 
     }
     #[cfg(target_os = "linux")]
     {
+        let _ = tmp_dir;
         emit_step(app, 2, "active", "Starting rootless Podman socket...");
         let _ = new_cmd("systemctl")
             .args(["--user", "start", "podman.socket"])
@@ -369,8 +449,9 @@ async fn bootstrap_oraraksha(app: AppHandle) -> Result<String, String> {
         emit_step(&app, 1, "done", format!("Container runtime ready ({runtime})"));
 
         // Step 2: Linux VM & Compose helper
+        let tmp_dir = data_dir.join(".tmp");
         let compose_provider = if runtime == "podman" {
-            if let Err(e) = ensure_podman_machine(&app, &path_env) {
+            if let Err(e) = ensure_podman_machine(&app, &tmp_dir, &path_env) {
                 emit_step(&app, 2, "error", &e);
                 return Err(e);
             }
