@@ -18,8 +18,6 @@ Replace this placeholder with a concise description of what this project does, w
 - MANDATORY RELEASE RULE: Always explain all changes clearly to the user and verify desktop builds locally BEFORE pushing anything to GitHub. Never push unannounced.
 
 ## Notes
-- Built OraRaksha Standalone Local Web on branch 'standalone': install-standalone.sh (rootless Podman/Docker Compose, empty HF ORARAKSHA_RESOURCES_URL reusing local ./resources), auth-free SQLite+Snakemake backend with host-path sample sheet verification, 3-level retention cleanup, live per-stage...
-- Replaced SSE with direct FastAPI WebSocket (/api/projects/{pid}/ws) over persistent Redis Pub/Sub, added dedicated Celery worker + Redis to deploy/standalone/compose.yml capped at 4 CPUs / 8g heap / 12g RAM, switched SQLite to NullPool + busy_timeout=15000 (fixing QueuePool exhaustion on...
 - Linked OraRaksha Standalone to parent nibmg-nginx (/oraraksha/ -> 127.0.0.1:8088, /oraraksha/api/ + WebSockets -> 127.0.0.1:8089, /orarakhsha -> 301 /oraraksha/) and rebuilt standalone web with NUXT_APP_BASE_URL=/oraraksha/.
 - Fixed inline PDF/HTML viewing (registered viewer.router before downloads.router so /files/ serves Content-Disposition: inline by default and ?download=1 for attachments) and enabled native VisualLinker block dragging in WorkflowLinkerGraph.vue.
 - Auto-clear stale .snakemake/locks/* in backend/app/services/runner.py before launching/resuming Snakemake so resuming a killed/failed workflow never blocks on stale directory locks.
@@ -28,27 +26,30 @@ Replace this placeholder with a concise description of what this project does, w
 - Pruned dead legacy v1 Flask PoC, multi-server deploy/scripts, unused frontend components/pages/composables, and 9 unused npm packages (gosling.js, gsap, lenis, old fonts/icons) from standalone branch; client bundle dropped from 7.49 MB to 3.14 MB.
 - New feature: feat(desktop): auto-install Podman, compose provider & uv on first run [desktop/src-tauri/src/main.rs]
 - Desktop Tauri v2 gotchas solved: (1) bundle.icon must be explicitly declared in desktop/src-tauri/tauri.conf.json for Linux AppImage linuxdeploy; (2) Windows/macOS/Linux launcher auto-installs Podman + standalone docker-compose + uv/hf CLI and mounts HOST_HOME to /host_home on Windows; (3) Linux...
+- New feature: feat(desktop): suppress Windows console popups, add 5-step setup UI & Windows-only v0.1.2 release [desktop/src-tauri/src/main.rs]
+- Tauri v2 ACL is deny-by-default: desktop/src-tauri/capabilities/default.json MUST grant core:default + core:event:default to window 'main', otherwise window.__TAURI__.event.listen() rejects and blocks logs/step updates.
 
 ## Key files
+- `desktop/src-tauri/tauri.conf.json`
+- `desktop/src-tauri/src/main.rs`
 - `backend/app/services/runner.py`
 - `workflow/rules/qc_trim.smk`
 - `deploy/standalone/compose.yml`
-- `desktop/src-tauri/tauri.conf.json`
 - `deploy/desktop/compose.yml`
+- `desktop/src-tauri/Cargo.toml`
+- `desktop/ui/index.html`
+- `desktop/package.json`
+- `desktop/src-tauri/Cargo.lock`
 - `/app/data/.tmp`
 - `infra/gatus-config.yaml`
 - `infra/nginx/portals.d/oraraksha.conf`
 - `deploy/server-a/docker-compose.yml`
 - `FilePondUploader.vue`
 - `default.yaml`
-- `Gosling.js`
 - `install-standalone.sh`
+- `Gosling.js`
 - `WorkflowLinkerGraph.vue`
-- `workflow/pixi.toml`
 - `Bamqc.html`
-- `gosling.js`
-- `desktop/src-tauri/src/main.rs`
-- `/.pixi`
 
 ## Open questions
 - None logged yet.
