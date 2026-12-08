@@ -269,11 +269,15 @@
     }
 
     async function init() {
-      await window.__TAURI__.event.listen('bootstrap-log', (ev) => appendLog(ev.payload));
-      await window.__TAURI__.event.listen('bootstrap-step', (ev) => {
-        const p = ev.payload;
-        setStep(p.step, p.state, p.detail);
-      });
+      try {
+        await window.__TAURI__.event.listen('bootstrap-log', (ev) => appendLog(ev.payload));
+        await window.__TAURI__.event.listen('bootstrap-step', (ev) => {
+          const p = ev.payload;
+          setStep(p.step, p.state, p.detail);
+        });
+      } catch (e) {
+        appendLog('Event listener warning: ' + String(e));
+      }
       retryBtn.addEventListener('click', launch);
       launch();
     }
