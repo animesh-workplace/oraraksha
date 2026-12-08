@@ -41,14 +41,14 @@ services:
       PROJECTS_DIR: "/app/data/projects"
       WORKFLOW_DIR: "/app/workflow"
       RESOURCES_DIR: "/app/resources"
-      HOST_HOME: "${HOST_HOME}"
+      HOST_HOME: "${HOST_HOME_TARGET:-/host_home}"
       TMPDIR: "/app/data/.tmp"
       THREADS: "${THREADS:-4}"
       JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
     volumes:
       - "${ORARAKSHA_DATA_DIR}:/app/data"
       - "${ORARAKSHA_RESOURCES_DIR}:/app/resources:ro"
-      - "${HOST_HOME}:${HOST_HOME}:ro"
+      - "${HOST_HOME}:${HOST_HOME_TARGET:-/host_home}:ro"
     ports:
       - "127.0.0.1:${STANDALONE_API_PORT:-8089}:8000"
     networks:
@@ -84,14 +84,14 @@ services:
       PROJECTS_DIR: "/app/data/projects"
       WORKFLOW_DIR: "/app/workflow"
       RESOURCES_DIR: "/app/resources"
-      HOST_HOME: "${HOST_HOME}"
+      HOST_HOME: "${HOST_HOME_TARGET:-/host_home}"
       TMPDIR: "/app/data/.tmp"
       THREADS: "${THREADS:-4}"
       JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
     volumes:
       - "${ORARAKSHA_DATA_DIR}:/app/data"
       - "${ORARAKSHA_RESOURCES_DIR}:/app/resources:ro"
-      - "${HOST_HOME}:${HOST_HOME}:ro"
+      - "${HOST_HOME}:${HOST_HOME_TARGET:-/host_home}:ro"
     networks:
       - oraraksha-desktop-net
     depends_on:
