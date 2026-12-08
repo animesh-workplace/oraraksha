@@ -14,7 +14,6 @@ Replace this placeholder with a concise description of what this project does, w
 - OraRaksha v2 architecture: monorepo (workflow/ Pixi+Snakemake 8+, backend/ FastAPI+Celery+SQLAlchemy2+Alembic, frontend/ Nuxt4+Bun, desktop/ Tauri v2). Web runs Server A (Nuxt+FastAPI+Postgres+Redis+sshfs/rclone mount) + Server B (Celery worker on local NVMe over SSH/VPN). Desktop runs Linux...
 
 ## Notes
-- Fixed Snakemake launch failure in read-only worker container: added writable tmpfs /home/appuser (mode=1777) in docker-compose files, added HOME/XDG cache/config/MPLCONFIGDIR writable fallback in backend/app/services/runner.py, and fixed workflow/Snakefile configfile path via...
 - Fixed FastQC v0.13.0 CLI option (-o -> --outdir) and trim_pe unbound CONDA_PREFIX adapter lookup in workflow/rules/qc_trim.smk; verified FastQC execution and full 30-job DAG dry-run in oraraksha-worker.
 - Fixed Trimmomatic 1GB default heap OOM (passing -Xmx{params.heap} directly in workflow/rules/qc_trim.smk) and ANNOVAR coding_change.pl #!/usr/bin/perl missing Pod::Usage (routing /usr/bin/perl to Pixi perl in Dockerfile.worker). Verified all 30 Snakemake jobs end-to-end on data/test_data in...
 - Built OraRaksha Standalone Local Web on branch 'standalone': install-standalone.sh (rootless Podman/Docker Compose, empty HF ORARAKSHA_RESOURCES_URL reusing local ./resources), auth-free SQLite+Snakemake backend with host-path sample sheet verification, 3-level retention cleanup, live per-stage...
@@ -24,6 +23,7 @@ Replace this placeholder with a concise description of what this project does, w
 - Auto-clear stale .snakemake/locks/* in backend/app/services/runner.py before launching/resuming Snakemake so resuming a killed/failed workflow never blocks on stale directory locks.
 - Fixed Lucide client icon bundle (63 icons bundled locally, fixed plus-circle/check-circle-2/trash-2 names), replaced empty Gosling BAM tab with native Coverage + Read Alignment Tracks view ('Tabular' / 'Tracks'), redesigned index page with FilePond dropzones and single-select workflow/retention...
 - Pinned r-ggplot2 = '>=3.5,<4.0' in workflow/pixi.toml (resolving ggplot2 3.5.2) to fix MapInsights R script crashing on unnamed labs('QV') under ggplot2 4.0.5; verified all 31/31 MapInsights PNGs generate and embed into Bamqc.html.
+- Pruned dead legacy v1 Flask PoC, multi-server deploy/scripts, unused frontend components/pages/composables, and 9 unused npm packages (gosling.js, gsap, lenis, old fonts/icons) from standalone branch; client bundle dropped from 7.49 MB to 3.14 MB.
 
 ## Key files
 - `backend/app/services/runner.py`
@@ -34,12 +34,13 @@ Replace this placeholder with a concise description of what this project does, w
 - `deploy/server-a/docker-compose.yml`
 - `FilePondUploader.vue`
 - `default.yaml`
-- `Gosling.js`
 - `install-standalone.sh`
+- `Gosling.js`
 - `deploy/standalone/compose.yml`
 - `WorkflowLinkerGraph.vue`
 - `Bamqc.html`
 - `workflow/pixi.toml`
+- `gosling.js`
 
 ## Open questions
 - None logged yet.
