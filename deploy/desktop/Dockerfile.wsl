@@ -1,0 +1,34 @@
+# Lean all-in-one WSL2 rootfs image for OraRaksha Windows Desktop (no Podman/Docker needed on Windows)
+FROM oven/bun:1.3.11-debian AS web-build
+
+WORKDIR /app/frontend
+COPY frontend/package.json frontend/bun.lock* ./
+RUN bun install --frozen-lockfile || bun install
+COPY frontend ./
+ENV NUXT_APP_BASE_URL=/ \
+    NUXT_PUBLIC_API_BASE=http://127.0.0.1:8089/api \
+    NUXT_PUBLIC_STANDALONE_MODE=true \
+    NUXT_PUBLIC_DESKTOP_MODE=true \
+    NITRO_PRESET=bun
+RUN bun run build
+
+FROM ghcr.io/prefix-dev/pixi:0.41.4-bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl procps redis-server python3 python3-pip \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip3 install --no-cache-dir --break-system-packages "huggingface_hub[cli]"
+
+COPY --from=web-build /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=web-build /app/frontend/.output /app/frontend/.output
+COPY workflow /app/workflow
+COPY backend /app/backend
+COPY deploy/desktop/oraraksha-start.sh /usr/local/bin/oraraksha-start.sh
+RUN chmod +x /usr/local/bin/oraraksha-start.sh \
+    && mkdir -p /app/data /app/resources /mnt/c
+
+WORKDIR /app

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Starts OraRaksha services (Redis, FastAPI API, Celery Worker, Nuxt Web) inside WSL2.
+# Usage: /usr/local/bin/oraraksha-start.sh <wsl_oraraksha_dir> [web_port] [api_port]
+set -euo pipefail
+
+BASE_DIR="${1:-/app}"
+WEB_PORT="${2:-8088}"
+API_PORT="${3:-8089}"
+
+mkdir -p "$BASE_DIR/data/db" "$BASE_DIR/data/projects" "$BASE_DIR/data/.tmp" "$BASE_DIR/resources"
+ln -sfn "$BASE_DIR/data" /app/data
+ln -sfn "$BASE_DIR/resources" /app/resources
+
+# Ensure Pixi environment is installed (one-time)
+if [[ ! -x /app/workflow/.pixi/envs/default/bin/python ]]; then
+  echo "==> Installing bioinformatics toolchain via Pixi (one-time)..."
+  cd /app/workflow
+  pixi install -e default
+fi
+
+# Route /usr/bin/perl to Pixi Perl so ANNOVAR coding_change.pl finds Pod/Usage.pm
+printf '#!/bin/sh\nexec /app/workflow/.pixi/envs/default/bin/perl "$@"\n' > /usr/bin/perl
+chmod 0755 /usr/bin/perl
+chmod +x /app/resources/mapinsights/* 2>/dev/null || true
+
+export PATH="/app/workflow/.pixi/envs/default/bin:/app/resources/annovar:/usr/local/bin:$PATH"
+export PYTHONPATH="/app/backend"
+export API_PREFIX="/api"
+export COOKIE_PATH="/"
+export COOKIE_SECURE="false"
+export AUTH_DISABLED="true"
+export RUNNER_MODE="celery"
+export REDIS_URL="redis://127.0.0.1:6379/0"
+export DATABASE_URL="sqlite:////app/data/db/standalone.db"
+export DATA_DIR="/app/data"
+export PROJECTS_DIR="/app/data/projects"
+export WORKFLOW_DIR="/app/workflow"
+export RESOURCES_DIR="/app/resources"
+export HOST_HOME="/mnt/c/Users"
+export TMPDIR="/app/data/.tmp"
+export THREADS="${THREADS:-4}"
+export JAVA_MAX_HEAP="${JAVA_MAX_HEAP:-8g}"
+
+LOG_DIR="$BASE_DIR/data/.tmp"
+
+# 1. Redis
+if ! redis-cli ping >/dev/null 2>&1; then
+  redis-server --daemonize yes --save "" --appendonly no --dir /tmp --bind 127.0.0.1 --port 6379
+fi
+
+# 2. DB migrations + FastAPI API
+cd /app/backend
+/app/workflow/.pixi/envs/default/bin/alembic upgrade head
+if ! pgrep -f "uvicorn app.main:app" >/dev/null 2>&1; then
+  nohup /app/workflow/.pixi/envs/default/bin/uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" \
+    >"$LOG_DIR/api.log" 2>&1 </dev/null &
+fi
+
+# 3. Celery Worker
+if ! pgrep -f "celery.*app.workers.celery_app" >/dev/null 2>&1; then
+  nohup /app/workflow/.pixi/envs/default/bin/celery -A app.workers.celery_app:celery_app worker \
+    --loglevel=INFO --concurrency=1 --prefetch-multiplier=1 \
+    >"$LOG_DIR/worker.log" 2>&1 </dev/null &
+fi
+
+# 4. Nuxt Web (Bun)
+if ! pgrep -f "/app/frontend/.output/server/index.mjs" >/dev/null 2>&1; then
+  cd /app/frontend
+  HOST=127.0.0.1 PORT="$WEB_PORT" \
+  NUXT_APP_BASE_URL="/" \
+  NUXT_PUBLIC_API_BASE="http://127.0.0.1:${API_PORT}/api" \
+  NUXT_PUBLIC_WS_ORIGIN="ws://127.0.0.1:${API_PORT}" \
+  NUXT_PUBLIC_STANDALONE_MODE="true" \
+  NUXT_PUBLIC_DESKTOP_MODE="true" \
+  API_INTERNAL_ORIGIN="http://127.0.0.1:${API_PORT}" \
+  nohup /usr/local/bin/bun /app/frontend/.output/server/index.mjs \
+    >"$LOG_DIR/web.log" 2>&1 </dev/null &
+fi
+
+echo "==> OraRaksha WSL2 services started (web=http://127.0.0.1:${WEB_PORT}, api=http://127.0.0.1:${API_PORT})."

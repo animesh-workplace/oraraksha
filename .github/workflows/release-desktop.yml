@@ -1,4 +1,4 @@
-name: Build OraRaksha Desktop Installers (.dmg / .deb / .exe)
+name: Build OraRaksha Desktop Installers (Windows Direct WSL2)
 
 on:
   push:
@@ -9,7 +9,28 @@ permissions:
   contents: write
 
 jobs:
+  build-wsl-rootfs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build lean OraRaksha WSL2 rootfs image
+        run: |
+          docker build -f deploy/desktop/Dockerfile.wsl -t oraraksha-wsl-rootfs:build .
+          CID=$(docker create oraraksha-wsl-rootfs:build)
+          docker export "$CID" | gzip -6 > oraraksha-wsl-rootfs.tar.gz
+          docker rm "$CID"
+          ls -lh oraraksha-wsl-rootfs.tar.gz
+
+      - name: Upload WSL2 rootfs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oraraksha-wsl-rootfs
+          path: oraraksha-wsl-rootfs.tar.gz
+          retention-days: 3
+
   build-tauri:
+    needs: [build-wsl-rootfs]
     strategy:
       fail-fast: false
       matrix:
@@ -32,14 +53,6 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-
-      - name: Install Linux Tauri system deps
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       - name: Install desktop CLI dependencies & generate OS icons
         working-directory: desktop
@@ -47,7 +60,7 @@ jobs:
           npm install
           npx tauri icon app-icon.png
 
-      - name: Build and publish Tauri bundles
+      - name: Build and attach Tauri installer to draft release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -55,18 +68,24 @@ jobs:
           projectPath: desktop
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'desktop-preview' }}
           releaseName: "OraRaksha Standalone ${{ github.ref_type == 'tag' && github.ref_name || 'Preview' }}"
-          releaseBody: "OraRaksha Standalone Desktop installers (.dmg, .deb, .AppImage, .exe). Syncs reference data from hf://buckets/anime-sssh/oraraksha on first launch."
+          releaseBody: "OraRaksha Standalone Windows Desktop (Direct WSL2 — no Podman or Docker required). Automatically imports WSL2 runtime, installs Pixi bioinformatics tools, and syncs hg38/ANNOVAR from hf://buckets/anime-sssh/oraraksha."
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
 
   publish-release:
-    needs: [build-tauri]
+    needs: [build-wsl-rootfs, build-tauri]
     runs-on: ubuntu-latest
     steps:
-      - name: Publish GitHub Release automatically after all OS builds pass
+      - name: Download WSL2 rootfs artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: oraraksha-wsl-rootfs
+
+      - name: Attach WSL2 rootfs and publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'desktop-preview' }}
         run: |
+          gh release upload "$TAG" oraraksha-wsl-rootfs.tar.gz --repo "${{ github.repository }}" --clobber
           gh release edit "$TAG" --repo "${{ github.repository }}" --draft=false
