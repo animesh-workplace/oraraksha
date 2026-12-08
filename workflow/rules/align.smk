@@ -11,14 +11,17 @@ rule bwa_align:
         bam=os.path.join(PROJECT_DIR, "bams", "{sample}.sorted.bam"),
         bai=os.path.join(PROJECT_DIR, "bams", "{sample}.sorted.bam.bai"),
     threads: THREADS
+    params:
+        bwa_threads=lambda wc, threads: max(1, threads - 1) if threads > 1 else 1,
+        sort_threads=lambda wc, threads: max(1, threads // 4) if threads > 1 else 1,
     shell:
         """
         set -euo pipefail
         python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('alignment', '{wildcards.sample}', 'bwa_align', 'running')"
         mkdir -p "$(dirname "{output.bam}")"
-        bwa mem -t {threads} -R "@RG\\tID:{wildcards.sample}\\tSM:{wildcards.sample}\\tPL:ILLUMINA" \
-            "{input.ref}" "{input.r1p}" "{input.r2p}" | samtools sort -@ {threads} -o "{output.bam}" -
-        samtools index -@ {threads} "{output.bam}"
+        bwa mem -t {params.bwa_threads} -R "@RG\\tID:{wildcards.sample}\\tSM:{wildcards.sample}\\tPL:ILLUMINA" \
+            "{input.ref}" "{input.r1p}" "{input.r2p}" | \
+            samtools sort -@ {params.sort_threads} -m 1G -l 4 --write-index -o "{output.bam}##idx##{output.bai}" -
         python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('alignment', '{wildcards.sample}', 'bwa_align', 'completed')"
         """
 

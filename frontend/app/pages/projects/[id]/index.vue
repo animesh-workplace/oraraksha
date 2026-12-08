@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DagEdge, DagNode } from '~/components/WorkflowLinkerGraph.vue'
+import type { ProjectStats } from '~/components/ResultStatsGrid.vue'
 
 interface WorkflowState {
   analysis_mode: string
@@ -15,6 +16,7 @@ const projectId = computed(() => Number(route.params.id))
 
 const project = ref<{ id: number; name: string; status: string; analysis_mode: string; error_message?: string } | null>(null)
 const wfState = ref<WorkflowState | null>(null)
+const projectStats = ref<ProjectStats | null>(null)
 const selectedStageId = ref<string>('fastqc')
 const logScope = ref<'stage' | 'all'>('all')
 const logLines = ref<string[]>([])
@@ -34,6 +36,46 @@ const selectedNode = computed(() =>
   wfState.value?.nodes.find((n) => n.id === selectedStageId.value) || wfState.value?.nodes[0] || null,
 )
 
+function buildFallbackStats(wf: WorkflowState): ProjectStats {
+  const work = wf.nodes.filter((n) => n.id !== 'inputs')
+  const completed = work.filter((n) => n.status === 'completed').length
+  const running = work.filter((n) => n.status === 'running').length
+  const failed = work.filter((n) => n.status === 'failed').length
+  const unlocked = work.reduce((acc, n) => acc + (n.outputs?.length || 0), 0)
+  return {
+    pipeline: {
+      completed_stages: completed,
+      running_stages: running,
+      failed_stages: failed,
+      total_stages: work.length,
+      completion_pct: work.length ? Math.round((completed / work.length) * 100) : 0,
+      unlocked_files: unlocked,
+      stages: work.map((n) => ({
+        id: n.id,
+        label: n.label,
+        status: n.status || 'queued',
+        processed: n.processed_count || 0,
+        total: n.total_items || 0,
+        outputs: n.outputs?.length || 0,
+        duration_sec: null,
+      })),
+    },
+    fastqc: { total_reads: 0, total_reads_m: 0, avg_gc_pct: 0, pass_modules: 0, warn_modules: 0, fail_modules: 0, samples: [] },
+    variants: { total_variants: 0, snv_count: 0, indel_count: 0, unique_genes: 0, consequences: [], top_genes: [], per_sample: [] },
+    storage: { total_mb: 0, breakdown: [] },
+  }
+}
+
+async function loadStats() {
+  try {
+    projectStats.value = await apiFetch<ProjectStats>(`/projects/${projectId.value}/stats`)
+  } catch {
+    if (wfState.value) {
+      projectStats.value = buildFallbackStats(wfState.value)
+    }
+  }
+}
+
 async function refreshState() {
   const [p, ws] = await Promise.all([
     apiFetch<any>(`/projects/${projectId.value}`),
@@ -41,6 +83,7 @@ async function refreshState() {
   ])
   project.value = p
   wfState.value = ws
+  await loadStats()
 }
 
 async function loadLogs() {
@@ -100,6 +143,7 @@ function connectStream() {
         if (project.value && msg.project_status) {
           project.value = { ...project.value, status: msg.project_status }
         }
+        loadStats()
         return
       }
       if (msg.type === 'log' && msg.line) {
@@ -175,6 +219,23 @@ async function rerun(mode: 'fresh' | 'resume') {
   }
 }
 
+const storageColors = ['#818cf8', '#38bdf8', '#34d399', '#fbbf24', '#f472b6', '#a78bfa', '#94a3b8']
+
+const storageSegments = computed(() => {
+  const st = projectStats.value?.storage
+  if (!st || !st.total_mb || !st.breakdown?.length) return []
+  return st.breakdown.map((item, idx) => ({
+    ...item,
+    pct: Math.max(2, Math.round((item.mb / st.total_mb) * 100)),
+    color: storageColors[idx % storageColors.length],
+  }))
+})
+
+const formattedTotalStorage = computed(() => {
+  const mb = projectStats.value?.storage?.total_mb || 0
+  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`
+})
+
 function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'warning' {
   if (st === 'running') return 'info'
   if (st === 'finished' || st === 'completed') return 'success'
@@ -220,6 +281,7 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
           variant="soft"
           size="sm"
           icon="i-lucide-square"
+          class="h-9 px-3.5 rounded-[10px] text-[13px]"
           :loading="busyAction"
           @click="stopRun"
         >
@@ -227,10 +289,9 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
         </UButton>
         <UButton
           v-else
-          color="primary"
-          variant="soft"
           size="sm"
           icon="i-lucide-rotate-cw"
+          class="h-9 px-3.5 rounded-[10px] text-[13px] btn-primary-pro"
           :loading="busyAction"
           @click="rerun('resume')"
         >
@@ -238,10 +299,11 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
         </UButton>
         <UButton
           v-if="project?.status !== 'running' && project?.status !== 'queued'"
-          color="neutral"
           variant="outline"
+          color="neutral"
           size="sm"
           icon="i-lucide-refresh-cw"
+          class="h-9 px-3.5 rounded-[10px] text-[13px] btn-secondary-pro"
           :loading="busyAction"
           @click="rerun('fresh')"
         >
@@ -250,7 +312,36 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
       </div>
     </div>
 
-    <UAlert v-if="project?.error_message" color="error" variant="subtle" :title="project.error_message" />
+    <!-- Top Compact Workspace Footprint Segmented Bar -->
+    <div
+      v-if="projectStats && storageSegments.length"
+      class="rounded-[18px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 shadow-[0_6px_20px_-12px_rgba(30,41,59,0.08)] px-5 py-3.5 space-y-2.5"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="inline-flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100">
+          <UIcon name="i-lucide-database" class="h-4 w-4 text-indigo-500" />
+          <span>Workspace Footprint</span>
+          <span class="font-mono text-indigo-600 dark:text-indigo-400">{{ formattedTotalStorage }}</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-500">
+          <span v-for="seg in storageSegments" :key="seg.name" class="inline-flex items-center gap-1.5">
+            <span class="h-2 w-2 rounded-full" :style="{ backgroundColor: seg.color }" />
+            <span>{{ seg.name }}: {{ seg.mb >= 1024 ? `${(seg.mb / 1024).toFixed(2)} GB` : `${seg.mb} MB` }}</span>
+          </span>
+        </div>
+      </div>
+      <div class="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+        <div
+          v-for="seg in storageSegments"
+          :key="seg.name"
+          class="h-full transition-all duration-300"
+          :style="{ width: `${seg.pct}%`, backgroundColor: seg.color }"
+          :title="`${seg.name}: ${seg.mb} MB (${seg.pct}%)`"
+        />
+      </div>
+    </div>
+
+    <UAlert v-if="project?.error_message" color="error" variant="subtle" :title="project.error_message" class="rounded-[16px]" />
 
     <!-- Live Visual-Linker Parallel/Sequential Workflow DAG -->
     <WorkflowLinkerGraph
@@ -260,6 +351,14 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
       :selected-id="selectedStageId"
       @select="(id) => { selectedStageId = id }"
     />
+
+    <!-- ECharts Clinical Genomics Telemetry & Results Bento Grid -->
+    <ClientOnly>
+      <ResultStatsGrid
+        v-if="projectStats"
+        :stats="projectStats"
+      />
+    </ClientOnly>
 
     <!-- GitHub Actions-Style Drill-Down: Stage Outputs + Live Console Logs -->
     <div v-if="selectedNode" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -308,7 +407,7 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
                 v-for="f in selectedNode.outputs"
                 :key="f"
                 type="button"
-                class="w-full flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 text-left text-xs font-mono hover:border-teal-500 hover:bg-teal-50/40 dark:hover:bg-teal-950/30 transition cursor-pointer"
+                class="w-full flex items-center justify-between gap-2 rounded-[14px] border border-slate-200/85 dark:border-slate-800 px-3.5 py-2.5 text-left text-xs font-mono hover:border-indigo-400 hover:bg-indigo-50/45 dark:hover:bg-indigo-950/30 transition cursor-pointer"
                 @click="openPreview(f)"
               >
                 <span class="truncate text-slate-800 dark:text-slate-100">{{ f }}</span>

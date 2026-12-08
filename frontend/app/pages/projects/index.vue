@@ -17,7 +17,9 @@ const deletingId = ref<number | null>(null)
 async function loadProjects() {
   loading.value = true
   try {
-    projects.value = await apiFetch<ProjectSummary[]>('/projects')
+    projects.value = await apiFetch<ProjectSummary[]>('/projects', {
+      query: { started_only: 'true' },
+    })
   } finally {
     loading.value = false
   }
@@ -46,12 +48,72 @@ async function deleteProject(id: number) {
   }
 }
 
-function badgeColor(st: string): 'neutral' | 'info' | 'success' | 'error' | 'warning' {
-  if (st === 'running') return 'info'
-  if (st === 'finished') return 'success'
-  if (st === 'error') return 'error'
-  if (st === 'queued' || st === 'stopping') return 'warning'
-  return 'neutral'
+function modeMeta(mode: string) {
+  if (mode === 'somatic_paired') {
+    return {
+      label: 'Somatic Paired',
+      pill: 'bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/70',
+    }
+  }
+  if (mode === 'somatic_tumoronly') {
+    return {
+      label: 'Somatic Tumor-Only',
+      pill: 'bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/70',
+    }
+  }
+  return {
+    label: 'Germline',
+    pill: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70',
+  }
+}
+
+function statusMeta(st: string) {
+  if (st === 'running') {
+    return {
+      label: 'Running',
+      pill: 'bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70',
+      bar: 'bg-amber-400',
+    }
+  }
+  if (st === 'finished') {
+    return {
+      label: 'Completed',
+      pill: 'bg-emerald-50 text-emerald-800 border-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70',
+      bar: 'bg-emerald-400',
+    }
+  }
+  if (st === 'error' || st === 'failed') {
+    return {
+      label: 'Failed',
+      pill: 'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/70',
+      bar: 'bg-rose-400',
+    }
+  }
+  if (st === 'queued' || st === 'stopping') {
+    return {
+      label: st === 'queued' ? 'Queued' : 'Stopping',
+      pill: 'bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/70',
+      bar: 'bg-sky-400',
+    }
+  }
+  return {
+    label: st,
+    pill: 'bg-slate-100 text-slate-600 border-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+    bar: 'bg-indigo-400',
+  }
+}
+
+function formatDate(iso: string) {
+  try {
+    return new Date(iso).toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  } catch {
+    return iso
+  }
 }
 </script>
 
@@ -60,71 +122,157 @@ function badgeColor(st: string): 'neutral' | 'info' | 'success' | 'error' | 'war
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          Existing Analyses
+          My Analysis
         </h1>
         <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">
           Monitor live runs, resume interrupted pipelines, and inspect unlocked genomic files &amp; reports.
         </p>
       </div>
-      <div class="flex items-center gap-2">
-        <UInput v-model="search" placeholder="Filter by name, mode, status..." icon="i-lucide-search" class="w-64" />
-        <UButton to="/" color="primary" size="sm" icon="i-lucide-circle-plus">
+      <div class="flex flex-wrap items-center gap-3">
+        <UInput
+          v-model="search"
+          size="md"
+          placeholder="Search name, workflow, status..."
+          icon="i-lucide-search"
+          class="w-72"
+        />
+        <UButton
+          to="/"
+          size="sm"
+          icon="i-lucide-circle-plus"
+          class="h-9 px-4 rounded-[10px] text-[13px] btn-primary-pro"
+        >
           New Analysis
         </UButton>
       </div>
     </div>
 
-    <UCard>
-      <div v-if="loading" class="py-12 text-center text-sm text-slate-500">Loading analyses...</div>
-      <div v-else-if="!filtered.length" class="py-12 text-center space-y-3">
-        <div class="text-sm text-slate-500">No analyses found.</div>
-        <UButton to="/" color="primary" size="sm" icon="i-lucide-circle-plus">Start your first analysis</UButton>
+    <div class="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 shadow-[0_8px_28px_-14px_rgba(30,41,59,0.08)] overflow-hidden">
+      <div v-if="loading" class="py-16 text-center text-sm text-slate-500">
+        Loading analyses...
       </div>
-      <div v-else class="divide-y divide-slate-100 dark:divide-slate-800">
-        <div
-          v-for="p in filtered"
-          :key="p.id"
-          class="flex flex-wrap items-center justify-between gap-4 py-3.5 px-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-900/60 transition"
-        >
-          <NuxtLink :to="`/projects/${p.id}`" class="flex-1 min-w-[240px]">
-            <div class="flex items-center gap-2.5">
-              <span class="font-semibold text-sm text-slate-900 dark:text-white">{{ p.name }}</span>
-              <UBadge :color="badgeColor(p.status)" variant="subtle" size="xs">{{ p.status }}</UBadge>
-            </div>
-            <div class="text-xs font-mono text-slate-500 mt-0.5">
-              #{{ p.id }} &middot; {{ p.analysis_mode }} &middot; {{ p.current_stage || 'created' }}
-            </div>
-          </NuxtLink>
+      <div v-else-if="!filtered.length" class="py-16 text-center space-y-4">
+        <div class="text-sm text-slate-500">No started analyses yet.</div>
+        <UButton to="/" size="sm" icon="i-lucide-circle-plus" class="h-9 px-4 rounded-[10px] text-[13px] btn-primary-pro">
+          Start your first analysis
+        </UButton>
+      </div>
 
-          <div class="flex items-center gap-3">
-            <div class="w-28">
-              <div class="flex justify-between text-[11px] font-mono text-slate-500 mb-1">
-                <span>Progress</span>
-                <span>{{ p.progress_pct }}%</span>
-              </div>
-              <div class="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                <div
-                  class="h-full rounded-full transition-all"
-                  :class="p.status === 'error' ? 'bg-rose-500' : p.status === 'finished' ? 'bg-emerald-500' : 'bg-teal-500'"
-                  :style="{ width: `${p.progress_pct}%` }"
-                />
-              </div>
-            </div>
-            <UButton :to="`/projects/${p.id}`" size="xs" color="primary" variant="soft">
-              Open
-            </UButton>
-            <UButton
-              size="xs"
-              color="error"
-              variant="ghost"
-              icon="i-lucide-trash"
-              :loading="deletingId === p.id"
-              :disabled="p.status === 'running' || p.status === 'queued'"
-              @click="deleteProject(p.id)"
-            />
-          </div>
-        </div>
+      <div v-else class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-slate-200/75 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <th class="py-3.5 pl-6 pr-4">Analysis</th>
+              <th class="py-3.5 px-4">Workflow</th>
+              <th class="py-3.5 px-4">Status</th>
+              <th class="py-3.5 px-4">Progress</th>
+              <th class="py-3.5 px-4">Started</th>
+              <th class="py-3.5 pl-4 pr-6 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
+            <tr
+              v-for="p in filtered"
+              :key="p.id"
+              class="group hover:bg-indigo-50/35 dark:hover:bg-slate-800/50 transition-colors"
+            >
+              <!-- Analysis Name & Stage -->
+              <td class="py-4 pl-6 pr-4">
+                <NuxtLink :to="`/projects/${p.id}`" class="block">
+                  <div class="font-semibold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                    {{ p.name }}
+                  </div>
+                  <div class="text-xs font-mono text-slate-500 mt-0.5">
+                    #{{ p.id }} &middot; {{ p.current_stage || 'initialized' }}
+                  </div>
+                </NuxtLink>
+              </td>
+
+              <!-- Workflow Pastel Pill -->
+              <td class="py-4 px-4 whitespace-nowrap">
+                <span
+                  class="inline-flex items-center rounded-[10px] border px-2.5 py-1 text-xs font-semibold"
+                  :class="modeMeta(p.analysis_mode).pill"
+                >
+                  {{ modeMeta(p.analysis_mode).label }}
+                </span>
+              </td>
+
+              <!-- Status with GitHub Actions Spinner -->
+              <td class="py-4 px-4 whitespace-nowrap">
+                <span
+                  class="inline-flex items-center gap-1.5 rounded-[10px] border px-2.5 py-1 text-xs font-semibold"
+                  :class="statusMeta(p.status).pill"
+                >
+                  <span v-if="p.status === 'running'" class="relative inline-flex h-3.5 w-3.5 items-center justify-center">
+                    <svg class="gh-actions-ring h-3.5 w-3.5 text-amber-500" viewBox="0 0 16 16" fill="none">
+                      <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-opacity="0.25" stroke-width="2" />
+                      <path d="M14 8a6 6 0 0 0-6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                    </svg>
+                    <span class="absolute h-1.5 w-1.5 rounded-full bg-amber-500" />
+                  </span>
+                  <span
+                    v-else-if="p.status === 'finished'"
+                    class="h-2 w-2 rounded-full bg-emerald-500"
+                  />
+                  <span
+                    v-else-if="p.status === 'error' || p.status === 'failed'"
+                    class="h-2 w-2 rounded-full bg-rose-500"
+                  />
+                  <span v-else class="h-2 w-2 rounded-full bg-sky-400" />
+                  {{ statusMeta(p.status).label }}
+                </span>
+              </td>
+
+              <!-- Progress Bar -->
+              <td class="py-4 px-4">
+                <div class="w-36">
+                  <div class="flex justify-between text-[11px] font-mono text-slate-500 mb-1.5">
+                    <span>{{ p.progress_pct }}%</span>
+                  </div>
+                  <div class="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      class="h-full rounded-full transition-all duration-300"
+                      :class="statusMeta(p.status).bar"
+                      :style="{ width: `${p.status === 'running' ? Math.max(p.progress_pct, 10) : p.progress_pct}%` }"
+                    />
+                  </div>
+                </div>
+              </td>
+
+              <!-- Started Timestamp -->
+              <td class="py-4 px-4 whitespace-nowrap text-xs font-mono text-slate-500">
+                {{ formatDate(p.created_at) }}
+              </td>
+
+              <!-- Actions -->
+              <td class="py-4 pl-4 pr-6 whitespace-nowrap text-right">
+                <div class="inline-flex items-center gap-2">
+                  <UButton
+                    :to="`/projects/${p.id}`"
+                    size="sm"
+                    variant="outline"
+                    color="neutral"
+                    class="h-8 px-3 rounded-[9px] text-xs btn-secondary-pro"
+                  >
+                    Open
+                  </UButton>
+                  <UButton
+                    size="sm"
+                    color="error"
+                    variant="ghost"
+                    icon="i-lucide-trash"
+                    class="h-8 w-8 justify-center rounded-[9px]"
+                    :loading="deletingId === p.id"
+                    :disabled="p.status === 'running' || p.status === 'queued'"
+                    @click="deleteProject(p.id)"
+                  />
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-    </UCard>
+    </div>
   </div>
 </template>

@@ -28,7 +28,7 @@ if ANALYSIS_MODE == "germline":
             python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'germline_calling', 'running')"
             mkdir -p "$(dirname "{output.manual}")"
             export JAVA_TOOL_OPTIONS="-Xmx{params.heap}"
-            gatk HaplotypeCaller -R "{input.ref}" -I "{input.bam}" {params.bed} -O "{output.raw}"
+            gatk HaplotypeCaller -R "{input.ref}" -I "{input.bam}" --native-pair-hmm-threads {threads} {params.bed} -O "{output.raw}"
             gatk VariantFiltration -R "{input.ref}" -V "{output.raw}" -O "{output.flagged}" \
                 --filter-name FS60 --filter-expression "FS > 60.0" \
                 --filter-name SOR3 --filter-expression "SOR > 3.0"

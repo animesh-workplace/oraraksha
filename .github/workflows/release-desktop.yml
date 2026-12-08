@@ -1,0 +1,60 @@
+name: Build OraRaksha Desktop Installers (.dmg / .deb / .exe)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            args: "--target universal-apple-darwin"
+          - platform: ubuntu-22.04
+            args: ""
+          - platform: windows-latest
+            args: ""
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Install Linux Tauri system deps
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Install desktop CLI dependencies & generate OS icons
+        working-directory: desktop
+        run: |
+          npm install
+          npx tauri icon app-icon.png
+
+      - name: Build and publish Tauri bundles
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'desktop-preview' }}
+          releaseName: "OraRaksha Standalone ${{ github.ref_type == 'tag' && github.ref_name || 'Preview' }}"
+          releaseBody: "OraRaksha Standalone Desktop installers (.dmg, .deb, .AppImage, .exe). Syncs reference data from hf://buckets/anime-sssh/oraraksha on first launch."
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

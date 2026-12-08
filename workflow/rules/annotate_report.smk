@@ -29,6 +29,7 @@ rule annovar_annotate:
         vcf=os.path.join(PROJECT_DIR, "variants", "{prefix}.calling.vcf.gz"),
     output:
         ann_vcf=os.path.join(PROJECT_DIR, "annovar", "{prefix}_annotated.hg38_multianno.vcf"),
+    threads: THREADS
     params:
         a_in=os.path.join(PROJECT_DIR, "annovar", "{prefix}.annovar_in.vcf"),
         out_prefix=os.path.join(PROJECT_DIR, "annovar", "{prefix}_annotated"),
@@ -50,7 +51,7 @@ rule annovar_annotate:
         fi
         perl "{params.table_pl}" "{params.a_in}" "{params.humandb}" -buildver "{params.build}" \
             -out "{params.out_prefix}" -protocol "{params.protocol}" -operation "{params.op}" \
-            -nastring . -vcfinput -polish -remove
+            -nastring . -vcfinput -polish -remove -thread {threads}
         rm -f "{params.a_in}"
         python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('annotation', '{wildcards.prefix}', 'annovar_annotate', 'completed')"
         """
