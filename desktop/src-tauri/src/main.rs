@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use serde::Serialize;
 use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -10,10 +11,46 @@ use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 const HF_BUCKET: &str = "hf://buckets/anime-sssh/oraraksha";
+
+#[derive(Clone, Serialize)]
+struct StepUpdate {
+    step: u8,
+    state: &'static str, // "pending" | "active" | "done" | "error"
+    detail: String,
+}
+
+fn new_cmd(bin: &str) -> Command {
+    #[allow(unused_mut)]
+    let mut cmd = Command::new(bin);
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
 
 fn emit_log(app: &AppHandle, msg: impl Into<String>) {
     let _ = app.emit("bootstrap-log", msg.into());
+}
+
+fn emit_step(app: &AppHandle, step: u8, state: &'static str, detail: impl Into<String>) {
+    let detail_str = detail.into();
+    let _ = app.emit(
+        "bootstrap-step",
+        StepUpdate {
+            step,
+            state,
+            detail: detail_str.clone(),
+        },
+    );
+    emit_log(app, format!("[Step {step}/5] {detail_str}"));
 }
 
 fn oraraksha_home() -> Result<PathBuf, String> {
@@ -50,7 +87,7 @@ fn augmented_path(bin_dir: &Path) -> String {
 }
 
 fn cmd_ok(bin: &str, args: &[&str], path_env: &str) -> bool {
-    Command::new(bin)
+    new_cmd(bin)
         .args(args)
         .env("PATH", path_env)
         .stdout(Stdio::null())
@@ -98,19 +135,23 @@ fn detect_runtime(path_env: &str) -> Option<&'static str> {
 
 #[cfg(target_os = "windows")]
 fn install_podman(app: &AppHandle, path_env: &str) -> Result<(), String> {
-    emit_log(app, "Podman/Docker not found. Installing Red Hat Podman automatically...");
+    emit_step(app, 1, "active", "Installing Red Hat Podman (approve UAC prompt if shown)...");
     if cmd_ok("winget", &["--version"], path_env) {
-        emit_log(app, "Running winget install RedHat.Podman (approve UAC prompt if shown)...");
-        let mut c = Command::new("winget");
+        let mut c = new_cmd("winget");
         c.args([
-            "install", "-e", "--id", "RedHat.Podman",
-            "--accept-source-agreements", "--accept-package-agreements", "--silent",
+            "install",
+            "-e",
+            "--id",
+            "RedHat.Podman",
+            "--accept-source-agreements",
+            "--accept-package-agreements",
+            "--silent",
         ])
         .env("PATH", path_env);
         if run_streaming(app, c).is_ok() && detect_runtime(path_env).is_some() {
             return Ok(());
         }
-        emit_log(app, "winget did not complete; falling back to direct Podman GitHub release installer...");
+        emit_step(app, 1, "active", "Downloading official Podman installer from GitHub...");
     }
 
     let ps_script = r#"
@@ -125,7 +166,7 @@ Write-Host "Running Podman installer (approve Windows UAC prompt)..."
 $proc = Start-Process -FilePath $out -ArgumentList '/install', '/passive', '/norestart' -Wait -PassThru
 if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) { throw "Podman installer exited with code $($proc.ExitCode)" }
 "#;
-    let mut ps = Command::new("powershell");
+    let mut ps = new_cmd("powershell");
     ps.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script])
         .env("PATH", path_env);
     run_streaming(app, ps)
@@ -133,9 +174,9 @@ if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) { throw "Podman installer
 
 #[cfg(target_os = "macos")]
 fn install_podman(app: &AppHandle, path_env: &str) -> Result<(), String> {
-    emit_log(app, "Podman/Docker not found. Installing Podman...");
+    emit_step(app, 1, "active", "Installing Podman for macOS...");
     if cmd_ok("brew", &["--version"], path_env) {
-        let mut c = Command::new("brew");
+        let mut c = new_cmd("brew");
         c.args(["install", "podman"]).env("PATH", path_env);
         return run_streaming(app, c);
     }
@@ -152,16 +193,16 @@ echo "Launching macOS installer (enter admin password when prompted)..."
 osascript -e "do shell script \"installer -pkg '${TMP_PKG}' -target /\" with administrator privileges"
 rm -f "$TMP_PKG"
 "#;
-    let mut sh = Command::new("sh");
+    let mut sh = new_cmd("sh");
     sh.args(["-c", sh_script]).env("PATH", path_env);
     run_streaming(app, sh)
 }
 
 #[cfg(target_os = "linux")]
 fn install_podman(app: &AppHandle, path_env: &str) -> Result<(), String> {
-    emit_log(app, "Podman/Docker not found. Attempting automatic Podman install...");
+    emit_step(app, 1, "active", "Installing Podman via system package manager...");
     if cmd_ok("apt-get", &["--version"], path_env) && cmd_ok("pkexec", &["--version"], path_env) {
-        let mut c = Command::new("pkexec");
+        let mut c = new_cmd("pkexec");
         c.args(["sh", "-c", "apt-get update && apt-get install -y podman podman-compose"])
             .env("PATH", path_env);
         return run_streaming(app, c);
@@ -177,12 +218,12 @@ fn ensure_compose_provider(app: &AppHandle, bin_dir: &Path, path_env: &str) -> R
     {
         let target = bin_dir.join("docker-compose.exe");
         if !target.exists() {
-            emit_log(app, "Downloading standalone docker-compose.exe for Podman Compose...");
+            emit_step(app, 2, "active", "Downloading standalone Docker Compose helper...");
             let script = format!(
                 "Invoke-WebRequest -Uri 'https://github.com/docker/compose/releases/latest/download/docker-compose-windows-x86_64.exe' -OutFile '{}' -UseBasicParsing",
                 target.to_string_lossy()
             );
-            let mut ps = Command::new("powershell");
+            let mut ps = new_cmd("powershell");
             ps.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script]);
             run_streaming(app, ps)?;
         }
@@ -192,10 +233,10 @@ fn ensure_compose_provider(app: &AppHandle, bin_dir: &Path, path_env: &str) -> R
     {
         let target = bin_dir.join("docker-compose");
         if !target.exists() {
-            emit_log(app, "Downloading standalone docker-compose for Podman Compose...");
+            emit_step(app, 2, "active", "Downloading standalone Docker Compose helper...");
             let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" };
             let url = format!("https://github.com/docker/compose/releases/latest/download/docker-compose-darwin-{arch}");
-            let mut sh = Command::new("sh");
+            let mut sh = new_cmd("sh");
             sh.args(["-c", &format!("curl -fL '{url}' -o '{}' && chmod +x '{}'", target.display(), target.display())]);
             run_streaming(app, sh)?;
         }
@@ -211,29 +252,29 @@ fn ensure_compose_provider(app: &AppHandle, bin_dir: &Path, path_env: &str) -> R
 fn ensure_podman_machine(app: &AppHandle, path_env: &str) -> Result<(), String> {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
-        emit_log(app, "Checking Podman Linux VM...");
-        let list_out = Command::new("podman")
+        emit_step(app, 2, "active", "Checking Podman Linux VM...");
+        let list_out = new_cmd("podman")
             .args(["machine", "list", "--quiet"])
             .env("PATH", path_env)
             .output()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .unwrap_or_default();
         if list_out.is_empty() {
-            emit_log(app, "Initializing Podman VM (first run, may take 1-2 minutes)...");
-            let mut init = Command::new("podman");
+            emit_step(app, 2, "active", "Creating Podman Linux VM (first run, 1–2 min)...");
+            let mut init = new_cmd("podman");
             init.args(["machine", "init", "--cpus", "4", "--memory", "8192"])
                 .env("PATH", path_env);
             run_streaming(app, init)?;
         }
-        emit_log(app, "Starting Podman VM...");
-        let mut start = Command::new("podman");
+        emit_step(app, 2, "active", "Starting Podman Linux VM...");
+        let mut start = new_cmd("podman");
         start.args(["machine", "start"]).env("PATH", path_env);
         let _ = run_streaming(app, start);
     }
     #[cfg(target_os = "linux")]
     {
-        emit_log(app, "Ensuring rootless podman.socket is active...");
-        let _ = Command::new("systemctl")
+        emit_step(app, 2, "active", "Starting rootless Podman socket...");
+        let _ = new_cmd("systemctl")
             .args(["--user", "start", "podman.socket"])
             .env("PATH", path_env)
             .status();
@@ -245,12 +286,15 @@ fn ensure_uvx(app: &AppHandle, path_env: &str) -> Result<(), String> {
     if cmd_ok("hf", &["--version"], path_env) || cmd_ok("uvx", &["--version"], path_env) {
         return Ok(());
     }
-    emit_log(app, "Installing lightweight uv tool to sync Hugging Face resources...");
+    emit_step(app, 3, "active", "Installing lightweight uv helper for Hugging Face sync...");
     #[cfg(target_os = "windows")]
     {
-        let mut ps = Command::new("powershell");
+        let mut ps = new_cmd("powershell");
         ps.args([
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
             "irm https://astral.sh/uv/install.ps1 | iex",
         ])
         .env("PATH", path_env);
@@ -258,7 +302,7 @@ fn ensure_uvx(app: &AppHandle, path_env: &str) -> Result<(), String> {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let mut sh = Command::new("sh");
+        let mut sh = new_cmd("sh");
         sh.args(["-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"])
             .env("PATH", path_env);
         run_streaming(app, sh)
@@ -275,69 +319,103 @@ async fn bootstrap_oraraksha(app: AppHandle) -> Result<String, String> {
         let host_home = dirs::home_dir().ok_or("Missing home dir")?;
         let path_env = augmented_path(&bin_dir);
 
-        emit_log(&app, "Checking container runtime (Podman / Docker)...");
+        // Step 1: Container Runtime
+        emit_step(&app, 1, "active", "Checking for Podman or Docker...");
         let runtime = match detect_runtime(&path_env) {
             Some(r) => r,
             None => {
-                install_podman(&app, &path_env)?;
-                detect_runtime(&path_env).ok_or(
-                    "Podman was installed, but a Windows reboot (for WSL2) or app restart may be required. Restart your PC if prompted, then reopen OraRaksha.",
-                )?
+                if let Err(e) = install_podman(&app, &path_env) {
+                    emit_step(&app, 1, "error", &e);
+                    return Err(e);
+                }
+                match detect_runtime(&path_env) {
+                    Some(r) => r,
+                    None => {
+                        let msg = "Podman was installed. Please restart Windows (to finish enabling WSL2), then reopen OraRaksha.".to_string();
+                        emit_step(&app, 1, "error", &msg);
+                        return Err(msg);
+                    }
+                }
             }
         };
-        emit_log(&app, format!("Using container runtime: {runtime}"));
+        emit_step(&app, 1, "done", format!("Container runtime ready ({runtime})"));
 
+        // Step 2: Linux VM & Compose helper
         let compose_provider = if runtime == "podman" {
-            ensure_podman_machine(&app, &path_env)?;
-            ensure_compose_provider(&app, &bin_dir, &path_env)?
+            if let Err(e) = ensure_podman_machine(&app, &path_env) {
+                emit_step(&app, 2, "error", &e);
+                return Err(e);
+            }
+            match ensure_compose_provider(&app, &bin_dir, &path_env) {
+                Ok(p) => p,
+                Err(e) => {
+                    emit_step(&app, 2, "error", &e);
+                    return Err(e);
+                }
+            }
         } else {
             None
         };
+        emit_step(&app, 2, "done", "Linux container engine & Compose ready");
 
-        // Sync public Hugging Face bucket if reference genome is missing
+        // Step 3: Genomic Reference Data (Hugging Face Bucket)
         let ref_fa = res_dir.join("hg38/GRCh38.p14.genome.fa");
         if !ref_fa.exists() {
-            ensure_uvx(&app, &path_env)?;
-            emit_log(&app, format!("Syncing reference resources from {HF_BUCKET} (one-time download)..."));
+            if let Err(e) = ensure_uvx(&app, &path_env) {
+                emit_step(&app, 3, "error", &e);
+                return Err(e);
+            }
+            emit_step(&app, 3, "active", format!("Downloading hg38 + ANNOVAR from {HF_BUCKET} (one-time)..."));
             let mut sync_cmd = if cmd_ok("hf", &["--version"], &path_env) {
-                let mut c = Command::new("hf");
+                let mut c = new_cmd("hf");
                 c.args(["buckets", "sync", HF_BUCKET]);
                 c
             } else {
-                let mut c = Command::new("uvx");
+                let mut c = new_cmd("uvx");
                 c.args(["--from", "huggingface_hub[cli]", "hf", "buckets", "sync", HF_BUCKET]);
                 c
             };
             sync_cmd.arg(&res_dir).env("PATH", &path_env);
-            run_streaming(&app, sync_cmd)?;
+            if let Err(e) = run_streaming(&app, sync_cmd) {
+                emit_step(&app, 3, "error", &e);
+                return Err(e);
+            }
+            emit_step(&app, 3, "done", "Reference genomes & ANNOVAR synced");
         } else {
-            emit_log(&app, "Reference resources already present in ~/.oraraksha/resources.");
+            emit_step(&app, 3, "done", "Reference genomes already installed locally");
         }
 
+        // Step 4: Pull & Start Containers
+        emit_step(&app, 4, "active", "Pulling & starting OraRaksha services (API, Worker, Web)...");
         let compose_path = app
             .path()
             .resource_dir()
             .map_err(|e| e.to_string())?
             .join("compose.yml");
 
-        emit_log(&app, "Pulling & starting OraRaksha containers...");
         let host_home_target = if cfg!(windows) {
             "/host_home".to_string()
         } else {
             host_home.to_string_lossy().to_string()
         };
 
-        let mut up = if runtime == "podman" && !cmd_ok("podman", &["compose", "version"], &path_env) && cmd_ok("podman-compose", &["--version"], &path_env) {
-            Command::new("podman-compose")
+        let mut up = if runtime == "podman"
+            && !cmd_ok("podman", &["compose", "version"], &path_env)
+            && cmd_ok("podman-compose", &["--version"], &path_env)
+        {
+            new_cmd("podman-compose")
         } else {
-            let mut c = Command::new(runtime);
+            let mut c = new_cmd(runtime);
             c.arg("compose");
             c
         };
         if let Some(prov) = compose_provider {
             up.env("PODMAN_COMPOSE_PROVIDER", prov);
         }
-        let (web_port, api_port) = if TcpStream::connect("127.0.0.1:8088").is_ok() || TcpStream::connect("127.0.0.1:8089").is_ok() {
+
+        let (web_port, api_port) = if TcpStream::connect("127.0.0.1:8088").is_ok()
+            || TcpStream::connect("127.0.0.1:8089").is_ok()
+        {
             emit_log(&app, "Ports 8088/8089 are already in use; using desktop ports 18088/18089.");
             ("18088", "18089")
         } else {
@@ -352,19 +430,27 @@ async fn bootstrap_oraraksha(app: AppHandle) -> Result<String, String> {
             .env("HOST_HOME_TARGET", &host_home_target)
             .env("ORARAKSHA_DATA_DIR", &data_dir)
             .env("ORARAKSHA_RESOURCES_DIR", &res_dir);
-        run_streaming(&app, up)?;
 
+        if let Err(e) = run_streaming(&app, up) {
+            emit_step(&app, 4, "error", &e);
+            return Err(e);
+        }
+        emit_step(&app, 4, "done", "OraRaksha containers started");
+
+        // Step 5: Wait for Web UI
         let addr = format!("127.0.0.1:{web_port}");
         let target_url = format!("http://{addr}/");
-        emit_log(&app, format!("Waiting for web interface on {target_url} ..."));
+        emit_step(&app, 5, "active", format!("Connecting to {target_url}..."));
         for _ in 0..120 {
             if TcpStream::connect(&addr).is_ok() {
-                emit_log(&app, "OraRaksha is ready.");
+                emit_step(&app, 5, "done", "Opening OraRaksha workspace...");
                 return Ok(target_url);
             }
             thread::sleep(Duration::from_secs(1));
         }
-        Err(format!("Timed out waiting for {target_url} to respond."))
+        let timeout_msg = format!("Timed out waiting for {target_url} to respond.");
+        emit_step(&app, 5, "error", &timeout_msg);
+        Err(timeout_msg)
     })
     .await
     .map_err(|e| e.to_string())?
