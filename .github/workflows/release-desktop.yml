@@ -58,3 +58,14 @@ jobs:
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+  publish-release:
+    needs: [build-tauri]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish GitHub Release automatically after all OS builds pass
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'desktop-preview' }}
+        run: |
+          gh release edit "$TAG" --repo "${{ github.repository }}" --draft=false

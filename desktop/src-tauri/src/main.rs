@@ -30,6 +30,7 @@ fn augmented_path(bin_dir: &Path) -> String {
     let mut parts: Vec<String> = vec![bin_dir.to_string_lossy().to_string()];
     if let Some(home) = dirs::home_dir() {
         parts.push(home.join(".local/bin").to_string_lossy().to_string());
+        parts.push(home.join(".pixi/bin").to_string_lossy().to_string());
     }
     #[cfg(target_os = "windows")]
     {
@@ -230,7 +231,13 @@ fn ensure_podman_machine(app: &AppHandle, path_env: &str) -> Result<(), String> 
         let _ = run_streaming(app, start);
     }
     #[cfg(target_os = "linux")]
-    let _ = (app, path_env);
+    {
+        emit_log(app, "Ensuring rootless podman.socket is active...");
+        let _ = Command::new("systemctl")
+            .args(["--user", "start", "podman.socket"])
+            .env("PATH", path_env)
+            .status();
+    }
     Ok(())
 }
 
@@ -330,23 +337,34 @@ async fn bootstrap_oraraksha(app: AppHandle) -> Result<String, String> {
         if let Some(prov) = compose_provider {
             up.env("PODMAN_COMPOSE_PROVIDER", prov);
         }
+        let (web_port, api_port) = if TcpStream::connect("127.0.0.1:8088").is_ok() || TcpStream::connect("127.0.0.1:8089").is_ok() {
+            emit_log(&app, "Ports 8088/8089 are already in use; using desktop ports 18088/18089.");
+            ("18088", "18089")
+        } else {
+            ("8088", "8089")
+        };
+
         up.args(["-f", compose_path.to_str().unwrap_or("compose.yml"), "up", "-d"])
             .env("PATH", &path_env)
+            .env("STANDALONE_PORT", web_port)
+            .env("STANDALONE_API_PORT", api_port)
             .env("HOST_HOME", &host_home)
             .env("HOST_HOME_TARGET", &host_home_target)
             .env("ORARAKSHA_DATA_DIR", &data_dir)
             .env("ORARAKSHA_RESOURCES_DIR", &res_dir);
         run_streaming(&app, up)?;
 
-        emit_log(&app, "Waiting for web interface on http://127.0.0.1:8088 ...");
+        let addr = format!("127.0.0.1:{web_port}");
+        let target_url = format!("http://{addr}/");
+        emit_log(&app, format!("Waiting for web interface on {target_url} ..."));
         for _ in 0..120 {
-            if TcpStream::connect("127.0.0.1:8088").is_ok() {
+            if TcpStream::connect(&addr).is_ok() {
                 emit_log(&app, "OraRaksha is ready.");
-                return Ok("http://127.0.0.1:8088/".to_string());
+                return Ok(target_url);
             }
             thread::sleep(Duration::from_secs(1));
         }
-        Err("Timed out waiting for http://127.0.0.1:8088 to respond.".into())
+        Err(format!("Timed out waiting for {target_url} to respond."))
     })
     .await
     .map_err(|e| e.to_string())?
