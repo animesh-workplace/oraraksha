@@ -55,7 +55,9 @@ fn emit_step(app: &AppHandle, step: u8, state: &'static str, detail: impl Into<S
 
 fn oraraksha_home() -> Result<PathBuf, String> {
     let home = dirs::home_dir().ok_or("Could not resolve user home directory")?;
-    let root = home.join(".oraraksha");
+    // Visible, user-writable folder (C:\Users\<you>\OraRaksha on Windows, ~/OraRaksha on macOS/Linux)
+    // Kept outside Program Files so app upgrades never wipe the 47 GB reference data or projects.
+    let root = home.join("OraRaksha");
     for sub in ["bin", "data/db", "data/projects", "data/.tmp", "resources"] {
         fs::create_dir_all(root.join(sub)).map_err(|e| e.to_string())?;
     }
@@ -100,25 +102,46 @@ fn cmd_ok(bin: &str, args: &[&str], path_env: &str) -> bool {
 fn run_streaming(app: &AppHandle, mut cmd: Command) -> Result<(), String> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("Failed to launch process: {e}"))?;
-    if let Some(stdout) = child.stdout.take() {
+    let t_out = child.stdout.take().map(|stdout| {
         let app_c = app.clone();
         thread::spawn(move || {
+            let mut tail: Vec<String> = Vec::new();
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                emit_log(&app_c, line);
+                emit_log(&app_c, &line);
+                tail.push(line);
+                if tail.len() > 8 {
+                    tail.remove(0);
+                }
             }
-        });
-    }
-    if let Some(stderr) = child.stderr.take() {
+            tail
+        })
+    });
+    let t_err = child.stderr.take().map(|stderr| {
         let app_c = app.clone();
         thread::spawn(move || {
+            let mut tail: Vec<String> = Vec::new();
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                emit_log(&app_c, line);
+                emit_log(&app_c, &line);
+                tail.push(line);
+                if tail.len() > 10 {
+                    tail.remove(0);
+                }
             }
-        });
-    }
+            tail
+        })
+    });
     let status = child.wait().map_err(|e| e.to_string())?;
+    let out_tail = t_out.and_then(|t| t.join().ok()).unwrap_or_default();
+    let err_tail = t_err.and_then(|t| t.join().ok()).unwrap_or_default();
     if !status.success() {
-        return Err(format!("Command exited with status {status}"));
+        let details = if !err_tail.is_empty() {
+            err_tail.join("\n")
+        } else if !out_tail.is_empty() {
+            out_tail.join("\n")
+        } else {
+            "No output captured".to_string()
+        };
+        return Err(format!("Command failed ({status}):\n{details}"));
     }
     Ok(())
 }
@@ -262,14 +285,19 @@ fn ensure_podman_machine(app: &AppHandle, path_env: &str) -> Result<(), String> 
         if list_out.is_empty() {
             emit_step(app, 2, "active", "Creating Podman Linux VM (first run, 1–2 min)...");
             let mut init = new_cmd("podman");
-            init.args(["machine", "init", "--cpus", "4", "--memory", "8192"])
-                .env("PATH", path_env);
+            // On Windows WSL2 dynamically shares host CPUs/RAM; avoid hardcoding --memory/--cpus that can fail on smaller laptops
+            init.args(["machine", "init"]).env("PATH", path_env);
             run_streaming(app, init)?;
         }
         emit_step(app, 2, "active", "Starting Podman Linux VM...");
         let mut start = new_cmd("podman");
         start.args(["machine", "start"]).env("PATH", path_env);
-        let _ = run_streaming(app, start);
+        if let Err(e) = run_streaming(app, start) {
+            // "already running" is not an error
+            if !e.to_lowercase().contains("already running") {
+                return Err(e);
+            }
+        }
     }
     #[cfg(target_os = "linux")]
     {
@@ -365,7 +393,12 @@ async fn bootstrap_oraraksha(app: AppHandle) -> Result<String, String> {
                 emit_step(&app, 3, "error", &e);
                 return Err(e);
             }
-            emit_step(&app, 3, "active", format!("Downloading hg38 + ANNOVAR from {HF_BUCKET} (one-time)..."));
+            emit_step(
+                &app,
+                3,
+                "active",
+                format!("Downloading hg38 + ANNOVAR to {} (one-time)...", res_dir.display()),
+            );
             let mut sync_cmd = if cmd_ok("hf", &["--version"], &path_env) {
                 let mut c = new_cmd("hf");
                 c.args(["buckets", "sync", HF_BUCKET]);
