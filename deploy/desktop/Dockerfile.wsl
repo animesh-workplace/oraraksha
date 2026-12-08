@@ -1,5 +1,5 @@
 # Lean all-in-one WSL2 rootfs image for OraRaksha Windows Desktop (no Podman/Docker needed on Windows)
-FROM oven/bun:1.3.11-debian AS web-build
+FROM oven/bun:1.3.11-slim AS web-build
 
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/bun.lock* ./
