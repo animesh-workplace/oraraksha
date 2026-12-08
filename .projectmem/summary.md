@@ -16,6 +16,7 @@ Replace this placeholder with a concise description of what this project does, w
 - Snakemake quick-win speedups: fastqc threads=1 for full parallel QC, bwa mem + samtools sort --write-index single-pass BAM sort+index with balanced threads, GATK HaplotypeCaller --native-pair-hmm-threads, and ANNOVAR table_annovar.pl -thread.
 - Two separate container environments: deploy/standalone/compose.yml stays untouched for NIBMG server (/oraraksha/ behind nibmg-nginx), while deploy/desktop/compose.yml + desktop/ Tauri v2 launcher use pre-built GHCR images (ghcr.io/animesh-workplace/oraraksha-{core,web}) at '/' root and public HF...
 - MANDATORY RELEASE RULE: Always explain all changes clearly to the user and verify desktop builds locally BEFORE pushing anything to GitHub. Never push unannounced.
+- Windows desktop architecture (v0.2.0+): dropped Podman completely on Windows in favor of Direct WSL2 ('wsl --import OraRaksha' using lean ~160 MB oraraksha-wsl-rootfs.tar.gz built from deploy/desktop/Dockerfile.wsl). Eliminates Podman, Docker, win-sshproxy.exe, docker-compose.exe, and uvx on...
 
 ## Notes
 - Fixed inline PDF/HTML viewing (registered viewer.router before downloads.router so /files/ serves Content-Disposition: inline by default and ?download=1 for attachments) and enabled native VisualLinker block dragging in WorkflowLinkerGraph.vue.
@@ -32,10 +33,10 @@ Replace this placeholder with a concise description of what this project does, w
 ## Key files
 - `desktop/src-tauri/tauri.conf.json`
 - `desktop/src-tauri/src/main.rs`
-- `desktop/src-tauri/Cargo.toml`
 - `desktop/package.json`
-- `desktop/ui/index.html`
 - `desktop/src-tauri/Cargo.lock`
+- `desktop/src-tauri/Cargo.toml`
+- `desktop/ui/index.html`
 - `backend/app/services/runner.py`
 - `workflow/rules/qc_trim.smk`
 - `deploy/standalone/compose.yml`
@@ -47,8 +48,8 @@ Replace this placeholder with a concise description of what this project does, w
 - `deploy/server-a/docker-compose.yml`
 - `FilePondUploader.vue`
 - `default.yaml`
-- `install-standalone.sh`
 - `Gosling.js`
+- `install-standalone.sh`
 - `WorkflowLinkerGraph.vue`
 
 ## Open questions
