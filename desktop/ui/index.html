@@ -101,7 +101,9 @@
     .err {
       margin-top: 14px; padding: 11px 14px; border-radius: 12px;
       background: #fef2f2; border: 1px solid #fecaca;
-      color: #b91c1c; font-size: 12.5px; line-height: 1.45; display: none;
+      color: #b91c1c; font-size: 12px; line-height: 1.45; display: none;
+      white-space: pre-wrap; max-height: 150px; overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, monospace;
     }
     .actions {
       margin-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -266,13 +268,16 @@
       }
     }
 
-    window.__TAURI__.event.listen('bootstrap-log', (ev) => appendLog(ev.payload));
-    window.__TAURI__.event.listen('bootstrap-step', (ev) => {
-      const p = ev.payload;
-      setStep(p.step, p.state, p.detail);
-    });
-    retryBtn.addEventListener('click', launch);
-    launch();
+    async function init() {
+      await window.__TAURI__.event.listen('bootstrap-log', (ev) => appendLog(ev.payload));
+      await window.__TAURI__.event.listen('bootstrap-step', (ev) => {
+        const p = ev.payload;
+        setStep(p.step, p.state, p.detail);
+      });
+      retryBtn.addEventListener('click', launch);
+      launch();
+    }
+    init();
   </script>
 </body>
 </html>
