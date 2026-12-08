@@ -7,6 +7,9 @@ import json
 import os
 import shutil
 import sys
+import zipfile
+from collections import Counter
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -617,3 +620,195 @@ def apply_retention_policy(project_dir: str, policy: str) -> dict[str, int]:
             _rm(variants_dir)
 
     return {"removed_files": removed_files}
+
+
+def _parse_iso_ts(val: str | None) -> float | None:
+    if not val:
+        return None
+    try:
+        return datetime.fromisoformat(val.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _dir_size_mb(path: Path) -> float:
+    if not path.is_dir():
+        return 0.0
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for fn in files:
+            fp = Path(root) / fn
+            try:
+                if not fp.is_symlink():
+                    total += fp.stat().st_size
+            except OSError:
+                pass
+    return round(total / 1048576.0, 2)
+
+
+def _parse_fastqc_zips(pdir: Path) -> dict[str, Any]:
+    fq_dir = pdir / "fastqc"
+    samples: list[dict[str, Any]] = []
+    pass_c = warn_c = fail_c = 0
+    if fq_dir.is_dir():
+        for zp in sorted(fq_dir.glob("*_fastqc.zip")):
+            reads = 0
+            gc = 0.0
+            label = zp.name.replace("_fastqc.zip", "")
+            try:
+                with zipfile.ZipFile(zp, "r") as zf:
+                    for member in zf.namelist():
+                        if member.endswith("fastqc_data.txt"):
+                            with zf.open(member) as fh:
+                                for raw in fh:
+                                    line = raw.decode("utf-8", errors="replace").strip()
+                                    if line.startswith("Total Sequences\t"):
+                                        reads = int(line.split("\t", 1)[1].strip())
+                                    elif line.startswith("%GC\t"):
+                                        gc = float(line.split("\t", 1)[1].strip())
+                                    elif line.startswith(">>END_MODULE"):
+                                        break
+                        elif member.endswith("summary.txt"):
+                            with zf.open(member) as fh:
+                                for raw in fh:
+                                    status = raw.decode("utf-8", errors="replace").split("\t", 1)[0].strip().upper()
+                                    if status == "PASS":
+                                        pass_c += 1
+                                    elif status == "WARN":
+                                        warn_c += 1
+                                    elif status == "FAIL":
+                                        fail_c += 1
+            except (OSError, ValueError, zipfile.BadZipFile):
+                continue
+            samples.append({"name": label, "reads_m": round(reads / 1_000_000.0, 3), "reads": reads, "gc_pct": gc})
+    total_reads = sum(s["reads"] for s in samples)
+    avg_gc = round(sum(s["gc_pct"] for s in samples) / len(samples), 1) if samples else 0.0
+    return {
+        "total_reads": total_reads,
+        "total_reads_m": round(total_reads / 1_000_000.0, 2),
+        "avg_gc_pct": avg_gc,
+        "pass_modules": pass_c,
+        "warn_modules": warn_c,
+        "fail_modules": fail_c,
+        "samples": samples,
+    }
+
+
+def _parse_annovar_stats(pdir: Path) -> dict[str, Any]:
+    ann_dir = pdir / "annovar"
+    consequences: Counter[str] = Counter()
+    genes: Counter[str] = Counter()
+    per_sample: list[dict[str, Any]] = []
+    total_variants = 0
+    snv_count = 0
+    indel_count = 0
+
+    if ann_dir.is_dir():
+        csv_files = sorted(ann_dir.glob("*_exonic_splicing_rare.csv"))
+        if not csv_files:
+            csv_files = [p for p in sorted(ann_dir.glob("*.csv")) if not p.name.endswith("_annotated.hg38_subset.csv")]
+        for cf in csv_files:
+            sample_label = cf.name.replace("_exonic_splicing_rare.csv", "").replace(".csv", "")
+            scount = 0
+            try:
+                with open(cf, "r", encoding="utf-8", errors="replace", newline="") as fh:
+                    reader = csv.DictReader(fh)
+                    for row in reader:
+                        scount += 1
+                        total_variants += 1
+                        ref = (row.get("Ref") or row.get("REF") or "").strip()
+                        alt = (row.get("Alt") or row.get("ALT") or "").strip()
+                        if len(ref) == 1 and len(alt) == 1 and ref != "-" and alt != "-":
+                            snv_count += 1
+                        else:
+                            indel_count += 1
+                        gene = (row.get("Gene.refGene") or row.get("Gene") or "").split(";")[0].split(",")[0].strip()
+                        if gene and gene != ".":
+                            genes[gene] += 1
+                        cons = (
+                            row.get("ExonicFunc.refGene")
+                            or row.get("Func.refGene")
+                            or row.get("Consequence")
+                            or "other"
+                        ).strip()
+                        if not cons or cons == ".":
+                            cons = (row.get("Func.refGene") or "splicing").strip() or "other"
+                        consequences[cons] += 1
+            except OSError:
+                continue
+            per_sample.append({"sample": sample_label, "count": scount})
+
+    return {
+        "total_variants": total_variants,
+        "snv_count": snv_count,
+        "indel_count": indel_count,
+        "unique_genes": len(genes),
+        "consequences": [{"name": k, "value": v} for k, v in consequences.most_common(6)],
+        "top_genes": [{"gene": k, "count": v} for k, v in genes.most_common(8)],
+        "per_sample": per_sample,
+    }
+
+
+def compute_project_stats(project_dir: str, wf_state: dict[str, Any]) -> dict[str, Any]:
+    pdir = Path(project_dir)
+    nodes = wf_state.get("nodes", [])
+    work_nodes = [n for n in nodes if n.get("id") != "inputs"]
+    completed = sum(1 for n in work_nodes if n.get("status") == "completed")
+    running = sum(1 for n in work_nodes if n.get("status") == "running")
+    failed = sum(1 for n in work_nodes if n.get("status") == "failed")
+    total_stages = len(work_nodes)
+    completion_pct = round((completed / total_stages) * 100) if total_stages else 0
+
+    stage_series = []
+    total_unlocked = 0
+    for n in work_nodes:
+        t0 = _parse_iso_ts(n.get("started_at"))
+        t1 = _parse_iso_ts(n.get("finished_at"))
+        dur = round(max(t1 - t0, 0.0), 1) if (t0 is not None and t1 is not None and t1 >= t0) else None
+        out_len = len(n.get("outputs") or [])
+        total_unlocked += out_len
+        stage_series.append(
+            {
+                "id": n.get("id"),
+                "label": n.get("label"),
+                "status": n.get("status", "queued"),
+                "processed": n.get("processed_count", 0),
+                "total": n.get("total_items", 0),
+                "outputs": out_len,
+                "duration_sec": dur,
+            }
+        )
+
+    storage_dirs = [
+        ("BAMs", "bams"),
+        ("Trimmed", "trimmed"),
+        ("Variants", "variants"),
+        ("ANNOVAR", "annovar"),
+        ("FastQC", "fastqc"),
+        ("MapInsights", "mapinsights"),
+        ("Reports", "reports"),
+    ]
+    storage_breakdown = []
+    for label, sub in storage_dirs:
+        mb = _dir_size_mb(pdir / sub)
+        if mb > 0:
+            storage_breakdown.append({"name": label, "mb": mb})
+    total_mb = round(sum(item["mb"] for item in storage_breakdown), 2)
+
+    return {
+        "pipeline": {
+            "completed_stages": completed,
+            "running_stages": running,
+            "failed_stages": failed,
+            "total_stages": total_stages,
+            "completion_pct": completion_pct,
+            "unlocked_files": total_unlocked,
+            "stages": stage_series,
+        },
+        "fastqc": _parse_fastqc_zips(pdir),
+        "variants": _parse_annovar_stats(pdir),
+        "storage": {
+            "total_mb": total_mb,
+            "breakdown": storage_breakdown,
+        },
+    }

@@ -11,6 +11,7 @@ from app.api.projects import get_owned_project
 from app.auth.deps import CurrentUserDep, DbDep
 from app.db.models import JobEvent, JobRun
 from app.services.standalone import (
+    compute_project_stats,
     compute_workflow_state,
     sample_sheet_template,
     verify_and_stage_inputs,
@@ -81,6 +82,33 @@ def get_workflow_state(pid: int, principal: CurrentUserDep, db: DbDep) -> dict:
         retention_policy=proj.retention_policy,
         events=events,
     )
+
+
+@router.get("/projects/{pid}/stats")
+def get_project_stats(pid: int, principal: CurrentUserDep, db: DbDep) -> dict:
+    proj = get_owned_project(db, principal, pid)
+    latest_run = (
+        db.execute(select(JobRun).where(JobRun.project_id == proj.id).order_by(JobRun.id.desc()))
+        .scalars()
+        .first()
+    )
+    events: list[JobEvent] = []
+    if latest_run is not None:
+        events = list(
+            db.execute(
+                select(JobEvent).where(JobEvent.job_run_id == latest_run.id).order_by(JobEvent.id.asc())
+            )
+            .scalars()
+            .all()
+        )
+    wf_state = compute_workflow_state(
+        project_dir=proj.directory,
+        analysis_mode=proj.analysis_mode,
+        project_status=proj.status,
+        retention_policy=proj.retention_policy,
+        events=events,
+    )
+    return compute_project_stats(proj.directory, wf_state)
 
 
 @router.get("/projects/{pid}/logs/{stage}")

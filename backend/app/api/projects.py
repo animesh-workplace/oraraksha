@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import shutil
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from sqlalchemy import select
 
 from app.auth.deps import AuthPrincipal, CurrentUserDep, DbDep
@@ -68,10 +68,16 @@ def demo_patients() -> Response:
 
 
 @router.get("", response_model=list[ProjectSummary])
-def list_projects(principal: CurrentUserDep, db: DbDep) -> list[ProjectSummary]:
+def list_projects(
+    principal: CurrentUserDep,
+    db: DbDep,
+    started_only: bool = Query(False),
+) -> list[ProjectSummary]:
     stmt = select(Project).order_by(Project.created_at.desc())
     if not principal.is_admin:
         stmt = stmt.where(Project.user_id == principal.id)
+    if started_only:
+        stmt = stmt.where(Project.status != "created")
     rows = db.execute(stmt).scalars().all()
     return [ProjectSummary.model_validate(r) for r in rows]
 

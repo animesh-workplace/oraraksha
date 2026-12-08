@@ -3,9 +3,11 @@
 # Works with rootless Podman (preferred) or Docker Compose.
 set -euo pipefail
 
-ORARAKSHA_REPO_URL="${ORARAKSHA_REPO_URL:-}"
+ORARAKSHA_REPO_URL="${ORARAKSHA_REPO_URL:-https://github.com/animesh-workplace/oraraksha.git}"
 ORARAKSHA_BRANCH="${ORARAKSHA_BRANCH:-standalone}"
-# Set to your Hugging Face Hub archive URL once uploaded (e.g. https://huggingface.co/datasets/<org>/<repo>/resolve/main/oraraksha-resources.tar.zst)
+# Public Hugging Face Bucket containing hg38/, annovar/, humandb/, mapinsights/
+ORARAKSHA_HF_BUCKET="${ORARAKSHA_HF_BUCKET:-hf://buckets/anime-sssh/oraraksha}"
+# Optional direct archive fallback URL (overrides HF bucket sync if set)
 ORARAKSHA_RESOURCES_URL="${ORARAKSHA_RESOURCES_URL:-}"
 ORARAKSHA_RESOURCES_SHA256="${ORARAKSHA_RESOURCES_SHA256:-}"
 HF_TOKEN="${HF_TOKEN:-}"
@@ -91,9 +93,23 @@ elif [[ -n "$ORARAKSHA_RESOURCES_URL" ]]; then
     *) tar -xf "$ARCHIVE" -C resources ;;
   esac
   rm -f "$ARCHIVE"
+elif [[ -n "$ORARAKSHA_HF_BUCKET" ]]; then
+  echo "==> Syncing reference resources from $ORARAKSHA_HF_BUCKET ..."
+  if command -v hf >/dev/null 2>&1; then
+    hf buckets sync "$ORARAKSHA_HF_BUCKET" ./resources
+  elif command -v uvx >/dev/null 2>&1; then
+    uvx --from "huggingface_hub[cli]" hf buckets sync "$ORARAKSHA_HF_BUCKET" ./resources
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -m pip install --user -q "huggingface_hub[cli]"
+    python3 -m huggingface_hub.cli.hf buckets sync "$ORARAKSHA_HF_BUCKET" ./resources
+  else
+    echo "ERROR: Install 'hf' CLI (pip install huggingface_hub) to sync $ORARAKSHA_HF_BUCKET." >&2
+    exit 1
+  fi
+  chmod +x resources/mapinsights/* 2>/dev/null || true
 else
-  echo "WARNING: ./resources is not populated yet and ORARAKSHA_RESOURCES_URL is empty."
-  echo "         Place reference files in ./resources/ or re-run with --resources-url <HF_URL>."
+  echo "WARNING: ./resources is not populated yet and ORARAKSHA_HF_BUCKET is empty."
+  echo "         Place reference files in ./resources/ or re-run with --resources-url <URL>."
 fi
 
 # 3. Pick rootless Podman Compose (preferred) or Docker Compose

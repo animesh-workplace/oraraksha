@@ -1,0 +1,124 @@
+# OraRaksha Production Desktop Compose (macOS / Linux / Windows via Podman or Docker)
+# Uses pre-built GHCR images — separate from deploy/standalone/compose.yml (NIBMG portal dev/server setup).
+
+networks:
+  oraraksha-desktop-net:
+    name: oraraksha-desktop-net
+    driver: bridge
+
+services:
+  redis:
+    image: redis:7.4.2-alpine
+    container_name: oraraksha-desktop-redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--dir", "/tmp"]
+    networks:
+      - oraraksha-desktop-net
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    image: ghcr.io/animesh-workplace/oraraksha-core:${ORARAKSHA_IMAGE_TAG:-latest}
+    platform: linux/amd64
+    container_name: oraraksha-desktop-api
+    restart: unless-stopped
+    environment:
+      API_PREFIX: "/api"
+      COOKIE_PATH: "/"
+      COOKIE_SECURE: "false"
+      AUTH_DISABLED: "true"
+      RUNNER_MODE: "celery"
+      REDIS_URL: "redis://redis:6379/0"
+      DATABASE_URL: "sqlite:////app/data/db/standalone.db"
+      DATA_DIR: "/app/data"
+      PROJECTS_DIR: "/app/data/projects"
+      WORKFLOW_DIR: "/app/workflow"
+      RESOURCES_DIR: "/app/resources"
+      HOST_HOME: "${HOST_HOME}"
+      TMPDIR: "/app/data/.tmp"
+      THREADS: "${THREADS:-4}"
+      JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
+    volumes:
+      - "${ORARAKSHA_DATA_DIR}:/app/data"
+      - "${ORARAKSHA_RESOURCES_DIR}:/app/resources:ro"
+      - "${HOST_HOME}:${HOST_HOME}:ro"
+    ports:
+      - "127.0.0.1:${STANDALONE_API_PORT:-8089}:8000"
+    networks:
+      - oraraksha-desktop-net
+    depends_on:
+      redis:
+        condition: service_healthy
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=256m
+      - /home/appuser:rw,noexec,nosuid,nodev,mode=1777,size=128m
+    mem_limit: 1g
+
+  worker:
+    image: ghcr.io/animesh-workplace/oraraksha-core:${ORARAKSHA_IMAGE_TAG:-latest}
+    platform: linux/amd64
+    container_name: oraraksha-desktop-worker
+    restart: unless-stopped
+    command:
+      - "/app/workflow/.pixi/envs/default/bin/celery"
+      - "-A"
+      - "app.workers.celery_app:celery_app"
+      - "worker"
+      - "--loglevel=INFO"
+      - "--concurrency=1"
+      - "--prefetch-multiplier=1"
+    environment:
+      API_PREFIX: "/api"
+      AUTH_DISABLED: "true"
+      RUNNER_MODE: "celery"
+      REDIS_URL: "redis://redis:6379/0"
+      DATABASE_URL: "sqlite:////app/data/db/standalone.db"
+      DATA_DIR: "/app/data"
+      PROJECTS_DIR: "/app/data/projects"
+      WORKFLOW_DIR: "/app/workflow"
+      RESOURCES_DIR: "/app/resources"
+      HOST_HOME: "${HOST_HOME}"
+      TMPDIR: "/app/data/.tmp"
+      THREADS: "${THREADS:-4}"
+      JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
+    volumes:
+      - "${ORARAKSHA_DATA_DIR}:/app/data"
+      - "${ORARAKSHA_RESOURCES_DIR}:/app/resources:ro"
+      - "${HOST_HOME}:${HOST_HOME}:ro"
+    networks:
+      - oraraksha-desktop-net
+    depends_on:
+      api:
+        condition: service_healthy
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=512m
+      - /home/appuser:rw,noexec,nosuid,nodev,mode=1777,size=256m
+    cpus: ${WORKER_CPUS:-4}
+    mem_limit: "${WORKER_MEM_LIMIT:-12g}"
+
+  web:
+    image: ghcr.io/animesh-workplace/oraraksha-web:${ORARAKSHA_IMAGE_TAG:-latest}
+    container_name: oraraksha-desktop-web
+    restart: unless-stopped
+    environment:
+      NUXT_APP_BASE_URL: "/"
+      NUXT_PUBLIC_API_BASE: "http://127.0.0.1:${STANDALONE_API_PORT:-8089}/api"
+      NUXT_PUBLIC_WS_ORIGIN: "ws://127.0.0.1:${STANDALONE_API_PORT:-8089}"
+      NUXT_PUBLIC_STANDALONE_MODE: "true"
+      NUXT_PUBLIC_DESKTOP_MODE: "true"
+      API_INTERNAL_ORIGIN: "http://api:8000"
+    ports:
+      - "127.0.0.1:${STANDALONE_PORT:-8088}:3000"
+    networks:
+      - oraraksha-desktop-net
+    depends_on:
+      api:
+        condition: service_healthy
+    mem_limit: 512m

@@ -8,7 +8,7 @@ rule fastqc:
     output:
         zip=os.path.join(PROJECT_DIR, "fastqc", "{fq_prefix}_fastqc.zip"),
         html=os.path.join(PROJECT_DIR, "fastqc", "{fq_prefix}_fastqc.html"),
-    threads: THREADS
+    threads: 1
     params:
         outdir=os.path.join(PROJECT_DIR, "fastqc"),
         hook=os.path.join(SCRIPTS_DIR, "progress_hook.py"),

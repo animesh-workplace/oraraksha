@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OraRaksha — Launching</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #f4f6fb;
+      color: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .card {
+      width: min(640px, 92vw);
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 20px;
+      padding: 28px;
+      box-shadow: 0 12px 32px -16px rgba(15, 23, 42, 0.14);
+    }
+    .row { display: flex; align-items: center; gap: 12px; }
+    .badge {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: #0f172a; color: #fff; font-weight: 700;
+      display: grid; place-items: center; font-family: ui-monospace, monospace;
+    }
+    h1 { margin: 0; font-size: 18px; }
+    p { margin: 4px 0 0; font-size: 13px; color: #64748b; }
+    pre {
+      margin: 18px 0 0;
+      height: 200px;
+      overflow-y: auto;
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 11.5px;
+      line-height: 1.5;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      white-space: pre-wrap;
+    }
+    .err {
+      margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+      background: #fef2f2; color: #b91c1c; font-size: 12.5px; display: none;
+    }
+    button {
+      margin-top: 14px; padding: 8px 16px; border-radius: 10px;
+      background: #0f172a; color: #fff; border: none; font-size: 13px;
+      font-weight: 500; cursor: pointer; display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="row">
+      <div class="badge">OR</div>
+      <div>
+        <h1>Starting OraRaksha Standalone</h1>
+        <p id="status">Checking runtime and reference resources...</p>
+      </div>
+    </div>
+    <pre id="logs"></pre>
+    <div id="err" class="err"></div>
+    <button id="retry" type="button">Retry</button>
+  </div>
+  <script>
+    const logs = document.getElementById('logs');
+    const errBox = document.getElementById('err');
+    const retryBtn = document.getElementById('retry');
+    const statusEl = document.getElementById('status');
+
+    function append(line) {
+      logs.textContent += line + '\n';
+      logs.scrollTop = logs.scrollHeight;
+    }
+
+    async function launch() {
+      errBox.style.display = 'none';
+      retryBtn.style.display = 'none';
+      statusEl.textContent = 'Bootstrapping local environment...';
+      try {
+        const url = await window.__TAURI__.core.invoke('bootstrap_oraraksha');
+        window.location.replace(url);
+      } catch (e) {
+        statusEl.textContent = 'Startup paused';
+        errBox.textContent = String(e);
+        errBox.style.display = 'block';
+        retryBtn.style.display = 'inline-block';
+      }
+    }
+
+    window.__TAURI__.event.listen('bootstrap-log', (ev) => append(ev.payload));
+    retryBtn.addEventListener('click', launch);
+    launch();
+  </script>
+</body>
+</html>
