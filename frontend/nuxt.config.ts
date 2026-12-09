@@ -24,6 +24,7 @@ export default defineNuxtConfig({
         'lucide:file-code-2',
         'lucide:file-spreadsheet',
         'lucide:folder-kanban',
+        'lucide:folder-open',
         'lucide:git-compare',
         'lucide:hard-drive',
         'lucide:layers',

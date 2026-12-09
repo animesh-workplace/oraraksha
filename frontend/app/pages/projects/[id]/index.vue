@@ -14,7 +14,7 @@ interface WorkflowState {
 const route = useRoute()
 const projectId = computed(() => Number(route.params.id))
 
-const project = ref<{ id: number; name: string; status: string; analysis_mode: string; error_message?: string } | null>(null)
+const project = ref<any>(null)
 const wfState = ref<WorkflowState | null>(null)
 const projectStats = ref<ProjectStats | null>(null)
 const selectedStageId = ref<string>('fastqc')
@@ -468,6 +468,7 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
     <FilePreviewModal
       v-model:open="previewOpen"
       :project-id="projectId"
+      :project-dir="project?.project?.directory || project?.directory"
       :path="previewPath"
     />
   </div>
