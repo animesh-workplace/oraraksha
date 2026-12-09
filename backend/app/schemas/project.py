@@ -32,6 +32,7 @@ class ProjectSummary(BaseModel):
     analysis_mode: str
     bed_file: str | None = None
     status: str
+    directory: str = ""
     current_stage: str | None = None
     progress_pct: int = 0
     error_message: str | None = None

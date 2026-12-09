@@ -93,10 +93,10 @@ async function mountIgv() {
     const igvMod = await import('igv')
     const igv = (igvMod as any).default || igvMod
     const base = useApiBase()
-    const origin = window.location.origin
-    const fastaURL = `${origin}${base}/reference/hg38/GRCh38.p14.genome.fa`
-    const indexURL = `${origin}${base}/reference/hg38/GRCh38.p14.genome.fa.fai`
-    const bamURL = `${origin}${base}/projects/${props.projectId}/files/${props.path}`
+    const apiPrefix = base.startsWith('http') ? base : `${window.location.origin}${base}`
+    const fastaURL = `${apiPrefix}/reference/hg38/GRCh38.p14.genome.fa`
+    const indexURL = `${apiPrefix}/reference/hg38/GRCh38.p14.genome.fa.fai`
+    const bamURL = `${apiPrefix}/projects/${props.projectId}/files/${props.path}`
     const baiURL = `${bamURL}.bai`
 
     const tracks: any[] = [
@@ -113,7 +113,7 @@ async function mountIgv() {
     ]
 
     // Overlay target.bed if present in the project
-    const bedURL = `${origin}${base}/projects/${props.projectId}/files/target.bed`
+    const bedURL = `${apiPrefix}/projects/${props.projectId}/files/target.bed`
     try {
       const headRes = await fetch(bedURL, { method: 'HEAD' })
       if (headRes.ok) {

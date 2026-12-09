@@ -2,6 +2,7 @@
 const props = defineProps<{
   open: boolean
   projectId: number
+  projectDir?: string | null
   path: string | null
 }>()
 
@@ -28,6 +29,23 @@ const fileUrl = computed(() => {
   if (!props.path) return ''
   return `${useApiBase()}/projects/${props.projectId}/files/${props.path}`
 })
+
+const isDesktopApp = computed(() => import.meta.client && Boolean((window as any).__TAURI__?.core?.invoke))
+
+async function openFolder() {
+  if (!props.path) return
+  const tauri = (window as any).__TAURI__
+  if (tauri?.core?.invoke) {
+    try {
+      await tauri.core.invoke('open_file_location', {
+        projectDir: props.projectDir || null,
+        relPath: props.path,
+      })
+    } catch (e: any) {
+      console.error('open_file_location failed:', e)
+    }
+  }
+}
 
 const tableQuery = ref('')
 const tableCols = ref<string[]>([])
@@ -65,7 +83,26 @@ watch(() => [props.open, props.path], () => {
       <div v-if="path" class="h-full flex flex-col gap-3">
         <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
           <span class="font-mono text-xs text-slate-500 truncate">{{ path }}</span>
-          <UButton :to="`${fileUrl}?download=1`" target="_blank" external size="xs" variant="outline" color="neutral" icon="i-lucide-download">
+          <UButton
+            v-if="isDesktopApp"
+            size="xs"
+            variant="outline"
+            color="neutral"
+            icon="i-lucide-folder-open"
+            @click="openFolder"
+          >
+            Open Folder
+          </UButton>
+          <UButton
+            v-else
+            :to="`${fileUrl}?download=1`"
+            target="_blank"
+            external
+            size="xs"
+            variant="outline"
+            color="neutral"
+            icon="i-lucide-download"
+          >
             Download
           </UButton>
         </div>
@@ -102,7 +139,7 @@ watch(() => [props.open, props.path], () => {
         />
 
         <div v-else class="py-10 text-center text-sm text-slate-500">
-          Binary archive — use <strong>Download</strong> above.
+          Binary archive — use <strong>{{ isDesktopApp ? 'Open Folder' : 'Download' }}</strong> above.
         </div>
       </div>
     </template>

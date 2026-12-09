@@ -31,7 +31,7 @@ const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(target_os = "windows")]
 const WSL_ROOTFS_URL: &str =
-    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.7/oraraksha-wsl-rootfs.tar.gz";
+    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.9/oraraksha-wsl-rootfs.tar.gz";
 
 #[cfg(target_os = "windows")]
 const EMBEDDED_START_SCRIPT: &str = include_str!("../../../deploy/desktop/oraraksha-start.sh");
@@ -389,6 +389,65 @@ async fn pick_folder(app: AppHandle, default_path: Option<String>) -> Result<Opt
 }
 
 #[tauri::command]
+fn open_file_location(app: AppHandle, project_dir: Option<String>, rel_path: String) -> Result<(), String> {
+    let root = oraraksha_home(&app)?;
+    let data_root = root.join("data");
+
+    let mut target = data_root.clone();
+    if let Some(pdir) = project_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let trimmed = pdir.strip_prefix("/app/data/").unwrap_or(pdir);
+        let p = Path::new(trimmed);
+        if p.is_relative() {
+            for comp in trimmed.split(['/', '\\']).filter(|c| !c.is_empty() && *c != ".") {
+                target.push(comp);
+            }
+        }
+    } else {
+        target.push("projects");
+    }
+
+    for comp in rel_path.trim().split(['/', '\\']).filter(|c| !c.is_empty() && *c != "." && *c != "..") {
+        target.push(comp);
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if target.exists() {
+            let arg = format!("/select,{}", target.to_string_lossy());
+            Command::new("explorer.exe")
+                .arg(arg)
+                .spawn()
+                .map_err(|e| format!("Failed to open Explorer: {e}"))?;
+        } else {
+            let dir = target.parent().unwrap_or(&data_root);
+            let open_dir = if dir.exists() { dir } else { &data_root };
+            Command::new("explorer.exe")
+                .arg(open_dir.to_string_lossy().to_string())
+                .spawn()
+                .map_err(|e| format!("Failed to open Explorer: {e}"))?;
+        }
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if target.exists() {
+            Command::new("open").args(["-R", &target.to_string_lossy()]).spawn().map_err(|e| e.to_string())?;
+        } else {
+            let dir = target.parent().unwrap_or(&data_root);
+            Command::new("open").arg(dir).spawn().map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let dir = target.parent().unwrap_or(&data_root);
+        let open_dir = if dir.exists() { dir } else { &data_root };
+        Command::new("xdg-open").arg(open_dir).spawn().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
+
+#[tauri::command]
 async fn save_text_file(app: AppHandle, default_name: String, content: String) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let picked = app
@@ -731,11 +790,12 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
                 return Err(e);
             }
             let wsl_tar = win_to_wsl_path(&rootfs_tar);
-            // Bracketed first chars ([u]vicorn, etc.) prevent pkill -f from matching its own bash -lc argv (SIGTERM = exit 15)
+            // Bracketed first chars prevent pkill -f from matching its own bash -lc argv; -9 ensures uvicorn/WS don't linger in graceful shutdown
             let extract_cmd = format!(
-                "COLUMNS=120 pkill -f '[u]vicorn app.main:app' || true; \
-                 pkill -f '[c]elery.*celery_app' || true; \
-                 pkill -f '[/]app/frontend/.output/server/index.mjs' || true; \
+                "COLUMNS=120 pkill -9 -f '[u]vicorn app.main:app' || true; \
+                 pkill -9 -f '[c]elery.*celery_app' || true; \
+                 pkill -9 -f '[/]app/frontend/.output/server/index.mjs' || true; \
+                 sleep 1; \
                  tar -xzf '{wsl_tar}' -C / app/backend app/frontend/.output usr/local/bin/oraraksha-start.sh && \
                  chmod +x /usr/local/bin/oraraksha-start.sh && \
                  echo '{APP_VERSION}' > /app/.oraraksha-version"
@@ -1131,6 +1191,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             pick_folder,
+            open_file_location,
             save_text_file,
             check_install_preflight,
             confirm_install_root,
