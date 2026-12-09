@@ -1,6 +1,6 @@
 [package]
 name = "oraraksha-desktop"
-version = "0.2.2"
+version = "0.2.3"
 description = "OraRaksha Standalone Desktop Launcher"
 edition = "2021"
 

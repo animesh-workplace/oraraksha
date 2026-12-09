@@ -65,33 +65,48 @@ if ! redis-cli ping >/dev/null 2>&1; then
   redis-server --daemonize yes --save "" --appendonly no --dir /tmp --bind 127.0.0.1 --port 6379
 fi
 
-# 2. DB migrations + FastAPI API
+# 2. DB migrations + FastAPI API (bind 0.0.0.0 for reliable WSL2 <-> Windows localhost forwarding)
 cd /app/backend
 /app/workflow/.pixi/envs/default/bin/alembic upgrade head
 if ! pgrep -f "uvicorn app.main:app" >/dev/null 2>&1; then
-  nohup /app/workflow/.pixi/envs/default/bin/uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" \
-    >"$LOG_DIR/api.log" 2>&1 </dev/null &
+  setsid -f /app/workflow/.pixi/envs/default/bin/uvicorn app.main:app --host 0.0.0.0 --port "$API_PORT" \
+    >"$LOG_DIR/api.log" 2>&1 </dev/null
 fi
 
 # 3. Celery Worker
 if ! pgrep -f "celery.*app.workers.celery_app" >/dev/null 2>&1; then
-  nohup /app/workflow/.pixi/envs/default/bin/celery -A app.workers.celery_app:celery_app worker \
+  setsid -f /app/workflow/.pixi/envs/default/bin/celery -A app.workers.celery_app:celery_app worker \
     --loglevel=INFO --concurrency=1 --prefetch-multiplier=1 \
-    >"$LOG_DIR/worker.log" 2>&1 </dev/null &
+    >"$LOG_DIR/worker.log" 2>&1 </dev/null
 fi
 
 # 4. Nuxt Web (Bun)
 if ! pgrep -f "/app/frontend/.output/server/index.mjs" >/dev/null 2>&1; then
   cd /app/frontend
-  HOST=127.0.0.1 PORT="$WEB_PORT" \
+  HOST=0.0.0.0 NITRO_HOST=0.0.0.0 PORT="$WEB_PORT" NITRO_PORT="$WEB_PORT" \
   NUXT_APP_BASE_URL="/" \
   NUXT_PUBLIC_API_BASE="http://127.0.0.1:${API_PORT}/api" \
   NUXT_PUBLIC_WS_ORIGIN="ws://127.0.0.1:${API_PORT}" \
   NUXT_PUBLIC_STANDALONE_MODE="true" \
   NUXT_PUBLIC_DESKTOP_MODE="true" \
   API_INTERNAL_ORIGIN="http://127.0.0.1:${API_PORT}" \
-  nohup /usr/local/bin/bun /app/frontend/.output/server/index.mjs \
-    >"$LOG_DIR/web.log" 2>&1 </dev/null &
+  setsid -f /usr/local/bin/bun /app/frontend/.output/server/index.mjs \
+    >"$LOG_DIR/web.log" 2>&1 </dev/null
 fi
 
-echo "==> OraRaksha WSL2 services started (web=http://127.0.0.1:${WEB_PORT}, api=http://127.0.0.1:${API_PORT})."
+# Wait briefly inside WSL2 to confirm both API and Web are listening
+for i in $(seq 1 25); do
+  if curl -sf "http://127.0.0.1:${API_PORT}/api/health" >/dev/null 2>&1 \
+     && curl -sf "http://127.0.0.1:${WEB_PORT}/" >/dev/null 2>&1; then
+    echo "==> OraRaksha WSL2 services healthy (web=http://127.0.0.1:${WEB_PORT}, api=http://127.0.0.1:${API_PORT})."
+    exit 0
+  fi
+  sleep 1
+done
+
+echo "ERROR: Services did not become healthy within 25s." >&2
+echo "--- api.log ---" >&2
+tail -n 30 "$LOG_DIR/api.log" >&2 || true
+echo "--- web.log ---" >&2
+tail -n 30 "$LOG_DIR/web.log" >&2 || true
+exit 1
