@@ -3,20 +3,35 @@
 # Usage: /usr/local/bin/oraraksha-start.sh <wsl_oraraksha_dir> [wsl_resources_dir] [web_port] [api_port]
 set -euo pipefail
 
+export COLUMNS=120
+
 BASE_DIR="${1:-/app}"
 RES_DIR="${2:-$BASE_DIR/resources}"
 WEB_PORT="${3:-8088}"
 API_PORT="${4:-8089}"
 
-mkdir -p "$BASE_DIR/data/db" "$BASE_DIR/data/projects" "$BASE_DIR/data/.tmp" "$RES_DIR"
+mkdir -p "$BASE_DIR/data/db" "$BASE_DIR/data/projects" "$BASE_DIR/data/.tmp" "$BASE_DIR/data/backups" "$RES_DIR"
+mkdir -p /app/data-local/db
 ln -sfn "$BASE_DIR/data" /app/data
 ln -sfn "$RES_DIR" /app/resources
 
-# Ensure Pixi environment is installed (one-time)
-if [[ ! -x /app/workflow/.pixi/envs/default/bin/python ]]; then
+# Migrate legacy DB from /mnt/* (9P) to ext4 (/app/data-local/db) if present
+if [[ -s /app/data/db/standalone.db && ! -s /app/data-local/db/standalone.db ]]; then
+  echo "==> Migrating existing SQLite database from Windows mount to WSL2 ext4..."
+  cp -f /app/data/db/standalone.db /app/data-local/db/standalone.db
+fi
+
+# Ensure Pixi environment completed cleanly (verified via marker file, not just bin/python)
+if [[ ! -f /app/workflow/.pixi/envs/default/.install-complete ]]; then
   echo "==> Installing bioinformatics toolchain via Pixi (one-time)..."
+  rm -rf /app/workflow/.pixi/envs
   cd /app/workflow
-  pixi install -e default
+  if ! COLUMNS=120 pixi install -e default; then
+    echo "==> Retrying Pixi install with --link-mode copy..."
+    rm -rf /app/workflow/.pixi/envs
+    COLUMNS=120 pixi install -e default --link-mode copy
+  fi
+  touch /app/workflow/.pixi/envs/default/.install-complete
 fi
 
 # Route /usr/bin/perl to Pixi Perl so ANNOVAR coding_change.pl finds Pod/Usage.pm
@@ -32,7 +47,8 @@ export COOKIE_SECURE="false"
 export AUTH_DISABLED="true"
 export RUNNER_MODE="celery"
 export REDIS_URL="redis://127.0.0.1:6379/0"
-export DATABASE_URL="sqlite:////app/data/db/standalone.db"
+# Keep SQLite WAL database on WSL2 ext4 (/app/data-local/db); 9P (/mnt/*) does not support WAL -shm mmap
+export DATABASE_URL="sqlite:////app/data-local/db/standalone.db"
 export DATA_DIR="/app/data"
 export PROJECTS_DIR="/app/data/projects"
 export WORKFLOW_DIR="/app/workflow"

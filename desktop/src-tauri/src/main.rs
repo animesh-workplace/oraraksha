@@ -9,10 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
-
-#[cfg(not(target_os = "windows"))]
-use tauri::Manager;
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_dialog::DialogExt;
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -27,30 +25,45 @@ const WSL_DISTRO: &str = "OraRaksha";
 
 #[cfg(target_os = "windows")]
 const WSL_ROOTFS_URL: &str =
-    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.1/oraraksha-wsl-rootfs.tar.gz";
+    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.2/oraraksha-wsl-rootfs.tar.gz";
 
 const REQUIRED_RESOURCES_GB: u64 = 55;
+const REQUIRED_HEADROOM_GB: u64 = 15;
+const REQUIRED_TOTAL_GB: u64 = REQUIRED_RESOURCES_GB + REQUIRED_HEADROOM_GB; // 70 GB
 
 #[derive(Clone, Serialize, Deserialize, Default)]
 struct DesktopConfig {
+    install_root: Option<String>,
     resources_dir: Option<String>,
+    #[serde(default)]
+    install_completed: bool,
 }
 
 #[derive(Clone, Serialize)]
 struct DriveInfo {
     name: String,
-    suggested_path: String,
+    suggested_root: String,
+    suggested_resources: String,
     free_gb: u64,
-    enough_space: bool,
+    enough_for_install: bool,
+    enough_for_resources: bool,
 }
 
 #[derive(Clone, Serialize)]
-struct StorageCheck {
-    current_path: String,
-    free_gb: u64,
-    required_gb: u64,
-    already_present: bool,
-    needs_selection: bool,
+struct InstallPreflight {
+    install_root: Option<String>,
+    suggested_root: String,
+    resources_dir: String,
+    custom_resources: bool,
+    needs_install_root: bool,
+    broken_install: bool,
+    has_completed_install: bool,
+    resources_present: bool,
+    resources_free_gb: u64,
+    needs_resources_picker: bool,
+    required_total_gb: u64,
+    required_resources_gb: u64,
+    required_headroom_gb: u64,
     drives: Vec<DriveInfo>,
 }
 
@@ -88,43 +101,65 @@ fn emit_step(app: &AppHandle, step: u8, state: &'static str, detail: impl Into<S
     emit_log(app, format!("[Step {step}/5] {detail_str}"));
 }
 
-fn oraraksha_home() -> Result<PathBuf, String> {
-    let home = dirs::home_dir().ok_or("Could not resolve user home directory")?;
-    let root = home.join("OraRaksha");
-    for sub in ["bin", "wsl/distro", "data/db", "data/projects", "data/.tmp", "resources"] {
-        fs::create_dir_all(root.join(sub)).map_err(|e| e.to_string())?;
-    }
-    Ok(root)
+fn config_file_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let cfg_dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("Could not resolve app config directory: {e}"))?;
+    fs::create_dir_all(&cfg_dir).map_err(|e| e.to_string())?;
+    Ok(cfg_dir.join("config.json"))
 }
 
-fn load_config(root: &Path) -> DesktopConfig {
-    let p = root.join("config.json");
-    fs::read_to_string(p)
+fn load_config(app: &AppHandle) -> DesktopConfig {
+    config_file_path(app)
         .ok()
+        .and_then(|p| fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
 }
 
-fn save_config(root: &Path, cfg: &DesktopConfig) -> Result<(), String> {
-    let p = root.join("config.json");
+fn save_config(app: &AppHandle, cfg: &DesktopConfig) -> Result<(), String> {
+    let p = config_file_path(app)?;
     let body = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
     fs::write(p, body).map_err(|e| e.to_string())
 }
 
-fn resolve_resources_dir(root: &Path) -> PathBuf {
-    let cfg = load_config(root);
+/// Reads the user-confirmed `install_root` from app config.
+/// Never falls back to `dirs::home_dir()`.
+fn oraraksha_home(app: &AppHandle) -> Result<PathBuf, String> {
+    let cfg = load_config(app);
+    let raw = cfg
+        .install_root
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Install location is not configured. Please choose an install folder first.".to_string())?;
+    Ok(PathBuf::from(raw))
+}
+
+fn ensure_install_subdirs(root: &Path) -> Result<(), String> {
+    for sub in ["bin", "wsl/distro", "data/db", "data/projects", "data/.tmp", "data/backups", "resources"] {
+        fs::create_dir_all(root.join(sub))
+            .map_err(|e| format!("Failed to create '{}': {e}", root.join(sub).display()))?;
+    }
+    Ok(())
+}
+
+fn resolve_resources_dir(app: &AppHandle, root: &Path) -> (PathBuf, bool) {
+    let cfg = load_config(app);
     if let Some(custom) = cfg.resources_dir {
         let trimmed = custom.trim();
         if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
+            return (PathBuf::from(trimmed), true);
         }
     }
-    root.join("resources")
+    (root.join("resources"), false)
 }
 
 #[cfg(target_os = "windows")]
 fn list_drives_and_free_gb() -> Vec<DriveInfo> {
-    let ps = "Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null } | ForEach-Object { \"$($_.Name)|$([math]::Floor($_.Free / 1GB))\" }";
+    // DriveType=3 => Local Fixed Disk only (excludes network drives and removable USB sticks)
+    let ps = "Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Where-Object { $_.FreeSpace -ne $null } | ForEach-Object { \"$($_.DeviceID.TrimEnd(':'))|$([math]::Floor($_.FreeSpace / 1GB))\" }";
     let out = new_cmd("powershell.exe")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps])
         .output()
@@ -138,13 +173,16 @@ fn list_drives_and_free_gb() -> Vec<DriveInfo> {
             if let Ok(free_gb) = parts[1].trim().parse::<u64>() {
                 drives.push(DriveInfo {
                     name: format!("{letter}:\\"),
-                    suggested_path: format!("{letter}:\\OraRaksha\\resources"),
+                    suggested_root: format!("{letter}:\\OraRaksha"),
+                    suggested_resources: format!("{letter}:\\OraRaksha\\resources"),
                     free_gb,
-                    enough_space: free_gb >= REQUIRED_RESOURCES_GB,
+                    enough_for_install: free_gb >= REQUIRED_TOTAL_GB,
+                    enough_for_resources: free_gb >= REQUIRED_RESOURCES_GB,
                 });
             }
         }
     }
+    drives.sort_by(|a, b| b.free_gb.cmp(&a.free_gb));
     drives
 }
 
@@ -152,11 +190,15 @@ fn list_drives_and_free_gb() -> Vec<DriveInfo> {
 fn list_drives_and_free_gb() -> Vec<DriveInfo> {
     let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
     let free_gb = free_gb_for_path(&home);
+    let suggested_root = home.join("OraRaksha");
+    let suggested_resources = suggested_root.join("resources");
     vec![DriveInfo {
         name: home.to_string_lossy().to_string(),
-        suggested_path: home.join("OraRaksha/resources").to_string_lossy().to_string(),
+        suggested_root: suggested_root.to_string_lossy().to_string(),
+        suggested_resources: suggested_resources.to_string_lossy().to_string(),
         free_gb,
-        enough_space: free_gb >= REQUIRED_RESOURCES_GB,
+        enough_for_install: free_gb >= REQUIRED_TOTAL_GB,
+        enough_for_resources: free_gb >= REQUIRED_RESOURCES_GB,
     }]
 }
 
@@ -168,9 +210,11 @@ fn free_gb_for_path(path: &Path) -> u64 {
         let letter = if bytes.len() >= 2 && bytes[1] == b':' {
             (bytes[0] as char).to_ascii_uppercase().to_string()
         } else {
-            "C".to_string()
+            return 0;
         };
-        let ps = format!("$d = Get-PSDrive -Name '{letter}' -ErrorAction SilentlyContinue; if ($d) {{ [math]::Floor($d.Free / 1GB) }}");
+        let ps = format!(
+            "$d = Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='{letter}:'\" -ErrorAction SilentlyContinue; if ($d -and $d.FreeSpace -ne $null) {{ [math]::Floor($d.FreeSpace / 1GB) }}"
+        );
         let out = new_cmd("powershell.exe")
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps])
             .output()
@@ -180,11 +224,16 @@ fn free_gb_for_path(path: &Path) -> u64 {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let probe = if path.exists() {
-            path.to_path_buf()
-        } else {
-            path.parent().unwrap_or(Path::new("/")).to_path_buf()
-        };
+        let mut probe = path.to_path_buf();
+        while !probe.exists() {
+            match probe.parent() {
+                Some(p) if p != probe => probe = p.to_path_buf(),
+                _ => {
+                    probe = PathBuf::from("/");
+                    break;
+                }
+            }
+        }
         let out = new_cmd("df")
             .args(["-BG", "--output=avail", probe.to_str().unwrap_or("/")])
             .output()
@@ -197,37 +246,65 @@ fn free_gb_for_path(path: &Path) -> u64 {
     }
 }
 
-#[tauri::command]
-fn check_storage_preflight() -> Result<StorageCheck, String> {
-    let root = oraraksha_home()?;
-    let res_dir = resolve_resources_dir(&root);
-    let already_present = res_dir.join("hg38/GRCh38.p14.genome.fa").exists();
-    let free_gb = free_gb_for_path(&res_dir);
-    let drives = list_drives_and_free_gb();
-    let needs_selection = !already_present && free_gb < REQUIRED_RESOURCES_GB;
-    Ok(StorageCheck {
-        current_path: res_dir.to_string_lossy().to_string(),
-        free_gb,
-        required_gb: REQUIRED_RESOURCES_GB,
-        already_present,
-        needs_selection,
-        drives,
-    })
+#[cfg(target_os = "windows")]
+fn validate_local_fixed_drive(path: &Path) -> Result<(), String> {
+    let s = path.to_string_lossy();
+    if s.starts_with("\\\\") {
+        return Err("Network UNC paths cannot host the WSL2 install root. Pick a local fixed drive (e.g. D:\\OraRaksha).".into());
+    }
+    let bytes = s.as_bytes();
+    if bytes.len() < 2 || bytes[1] != b':' {
+        return Err("Install folder must be an absolute path on a local fixed drive (e.g. D:\\OraRaksha).".into());
+    }
+    let letter = (bytes[0] as char).to_ascii_uppercase();
+    let ps = format!(
+        "$d = Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='{letter}:'\" -ErrorAction SilentlyContinue; if ($d) {{ $d.DriveType }}"
+    );
+    let dtype = new_cmd("powershell.exe")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    if dtype != "3" {
+        return Err(format!(
+            "Drive {letter}:\\ is not a local fixed disk (DriveType={dtype}). WSL2 requires a local internal drive for ext4.vhdx."
+        ));
+    }
+    Ok(())
 }
 
-#[tauri::command]
-fn set_resources_dir(path: String) -> Result<StorageCheck, String> {
-    let trimmed = path.trim();
-    if trimmed.is_empty() {
-        return Err("Resources folder path cannot be empty.".into());
+#[cfg(not(target_os = "windows"))]
+fn validate_local_fixed_drive(path: &Path) -> Result<(), String> {
+    if !path.is_absolute() {
+        return Err("Install folder must be an absolute path.".into());
     }
-    let target = PathBuf::from(trimmed);
-    fs::create_dir_all(&target).map_err(|e| format!("Cannot access or create '{}': {e}", target.display()))?;
-    let root = oraraksha_home()?;
-    let mut cfg = load_config(&root);
-    cfg.resources_dir = Some(target.to_string_lossy().to_string());
-    save_config(&root, &cfg)?;
-    check_storage_preflight()
+    Ok(())
+}
+
+fn test_dir_writable(path: &Path) -> Result<(), String> {
+    let existed = path.exists();
+    fs::create_dir_all(path).map_err(|e| format!("Cannot create '{}': {e}", path.display()))?;
+    let probe = path.join(".oraraksha_write_test");
+    fs::write(&probe, b"ok").map_err(|e| format!("Folder '{}' is not writable: {e}", path.display()))?;
+    let _ = fs::remove_file(&probe);
+    if !existed {
+        // Leave created folder ready once user confirmed
+    }
+    Ok(())
+}
+
+fn is_install_root_intact(root: &Path) -> bool {
+    if !root.is_dir() {
+        return false;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        root.join("wsl/distro/ext4.vhdx").is_file()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        root.join("data").is_dir()
+    }
 }
 
 fn run_streaming(app: &AppHandle, mut cmd: Command) -> Result<(), String> {
@@ -278,6 +355,174 @@ fn run_streaming(app: &AppHandle, mut cmd: Command) -> Result<(), String> {
 }
 
 // ---------------------------------------------------------------------------
+// Preflight & Folder Picker Tauri Commands (Step 0)
+// ---------------------------------------------------------------------------
+#[tauri::command]
+async fn pick_folder(app: AppHandle, default_path: Option<String>) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut builder = app.dialog().file();
+        if let Some(dp) = default_path {
+            let p = PathBuf::from(dp.trim());
+            if p.is_dir() {
+                builder = builder.set_directory(p);
+            } else if let Some(parent) = p.parent() {
+                if parent.is_dir() {
+                    builder = builder.set_directory(parent);
+                }
+            }
+        }
+        Ok(builder.blocking_pick_folder().map(|f| f.to_string()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn check_install_preflight(app: AppHandle) -> Result<InstallPreflight, String> {
+    let cfg = load_config(&app);
+    let drives = list_drives_and_free_gb();
+    let suggested_root = drives
+        .first()
+        .map(|d| d.suggested_root.clone())
+        .unwrap_or_else(|| {
+            if cfg!(windows) {
+                "D:\\OraRaksha".to_string()
+            } else {
+                "/tmp/OraRaksha".to_string()
+            }
+        });
+
+    let install_root = cfg
+        .install_root
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
+
+    let needs_install_root = install_root.is_none();
+    let (broken_install, has_completed_install, res_path, custom_resources) = match &install_root {
+        Some(raw) => {
+            let root_p = PathBuf::from(raw);
+            let intact = is_install_root_intact(&root_p);
+            let (rp, is_custom) = resolve_resources_dir(&app, &root_p);
+            let broken = cfg.install_completed && !intact;
+            (broken, cfg.install_completed && intact, rp, is_custom)
+        }
+        None => {
+            let default_res = PathBuf::from(&suggested_root).join("resources");
+            let custom = cfg
+                .resources_dir
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            match custom {
+                Some(c) => (false, false, PathBuf::from(c), true),
+                None => (false, false, default_res, false),
+            }
+        }
+    };
+
+    let resources_present = res_path.join("hg38/GRCh38.p14.genome.fa").exists();
+    let resources_free_gb = free_gb_for_path(&res_path);
+    let needs_resources_picker =
+        !needs_install_root && !broken_install && !resources_present && resources_free_gb < REQUIRED_RESOURCES_GB;
+
+    Ok(InstallPreflight {
+        install_root,
+        suggested_root,
+        resources_dir: res_path.to_string_lossy().to_string(),
+        custom_resources,
+        needs_install_root,
+        broken_install,
+        has_completed_install,
+        resources_present,
+        resources_free_gb,
+        needs_resources_picker,
+        required_total_gb: REQUIRED_TOTAL_GB,
+        required_resources_gb: REQUIRED_RESOURCES_GB,
+        required_headroom_gb: REQUIRED_HEADROOM_GB,
+        drives,
+    })
+}
+
+#[tauri::command]
+fn confirm_install_root(app: AppHandle, path: String, repair: Option<bool>) -> Result<InstallPreflight, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("Install folder path cannot be empty.".into());
+    }
+    let target = PathBuf::from(trimmed);
+    validate_local_fixed_drive(&target)?;
+
+    let mut cfg = load_config(&app);
+    let prev_root = cfg.install_root.clone();
+    let changing_root = prev_root
+        .as_deref()
+        .map(|p| !p.eq_ignore_ascii_case(trimmed))
+        .unwrap_or(false);
+
+    // Determine required space on install_root:
+    // If references already exist (either at custom resources_dir or inside target/resources), only headroom is needed.
+    let (res_check, _) = match cfg.resources_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(c) => (PathBuf::from(c), true),
+        None => (target.join("resources"), false),
+    };
+    let refs_already_present = res_check.join("hg38/GRCh38.p14.genome.fa").exists();
+    let required_gb = if refs_already_present || cfg.resources_dir.is_some() {
+        REQUIRED_HEADROOM_GB
+    } else {
+        REQUIRED_TOTAL_GB
+    };
+    let free_gb = free_gb_for_path(&target);
+    if free_gb < required_gb {
+        return Err(format!(
+            "Not enough free space on '{}': {} GB free, but at least {} GB is required ({} GB references + {} GB VHDX/project headroom).",
+            target.display(),
+            free_gb,
+            required_gb,
+            REQUIRED_RESOURCES_GB,
+            REQUIRED_HEADROOM_GB
+        ));
+    }
+
+    test_dir_writable(&target)?;
+
+    // If repairing a deleted install (VHDX missing) or switching to a new install_root on Windows,
+    // cleanly shut down and unregister the stale/old WSL distro. Never unregister a working VHDX during repair.
+    #[cfg(target_os = "windows")]
+    if wsl_has_distro(WSL_DISTRO)
+        && (changing_root || (repair.unwrap_or(false) && !target.join("wsl/distro/ext4.vhdx").is_file()))
+    {
+        let _ = new_cmd("wsl.exe").arg("--shutdown").status();
+        let _ = new_cmd("wsl.exe").args(["--unregister", WSL_DISTRO]).status();
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (repair, changing_root);
+
+    cfg.install_root = Some(target.to_string_lossy().to_string());
+    if repair.unwrap_or(false) || changing_root {
+        cfg.install_completed = false;
+    }
+    save_config(&app, &cfg)?;
+    ensure_install_subdirs(&target)?;
+    check_install_preflight(app)
+}
+
+#[tauri::command]
+fn set_resources_dir(app: AppHandle, path: String) -> Result<InstallPreflight, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("Resources folder path cannot be empty.".into());
+    }
+    let target = PathBuf::from(trimmed);
+    fs::create_dir_all(&target).map_err(|e| format!("Cannot access or create '{}': {e}", target.display()))?;
+    let mut cfg = load_config(&app);
+    cfg.resources_dir = Some(target.to_string_lossy().to_string());
+    save_config(&app, &cfg)?;
+    check_install_preflight(app)
+}
+
+// ---------------------------------------------------------------------------
 // Windows: Direct WSL2 backend (zero Podman, zero Docker, zero win-sshproxy)
 // ---------------------------------------------------------------------------
 #[cfg(target_os = "windows")]
@@ -297,7 +542,6 @@ fn wsl_has_distro(name: &str) -> bool {
         Ok(o) if o.status.success() => o.stdout,
         _ => return false,
     };
-    // wsl.exe -l -q outputs UTF-16LE on Windows; strip NUL bytes cleanly
     let clean: String = out
         .into_iter()
         .filter(|&b| b != 0)
@@ -308,14 +552,42 @@ fn wsl_has_distro(name: &str) -> bool {
 
 #[cfg(target_os = "windows")]
 fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
-    let root = oraraksha_home()?;
+    let root = oraraksha_home(app)?;
+    ensure_install_subdirs(&root)?;
     let wsl_dir = root.join("wsl");
     let distro_dir = wsl_dir.join("distro");
     let rootfs_tar = wsl_dir.join("oraraksha-wsl-rootfs.tar.gz");
-    let res_dir = resolve_resources_dir(&root);
-    fs::create_dir_all(&res_dir).map_err(|e| format!("Cannot create resources folder '{}': {e}", res_dir.display()))?;
+    let (res_dir, _) = resolve_resources_dir(app, &root);
+    fs::create_dir_all(&res_dir)
+        .map_err(|e| format!("Cannot create resources folder '{}': {e}", res_dir.display()))?;
     let wsl_root = win_to_wsl_path(&root);
     let wsl_res = win_to_wsl_path(&res_dir);
+
+    // Problem 1: Detect & self-heal stale WSL registration BEFORE `wsl --status`
+    // Never unregister if ext4.vhdx still exists on disk!
+    let vhdx_path = distro_dir.join("ext4.vhdx");
+    if wsl_has_distro(WSL_DISTRO) {
+        if !vhdx_path.is_file() {
+            emit_log(
+                app,
+                "Previous OraRaksha WSL environment was incomplete/damaged — recreating it. Data in data/ on disk is preserved.",
+            );
+            let _ = new_cmd("wsl.exe").arg("--shutdown").status();
+            let _ = new_cmd("wsl.exe").args(["--unregister", WSL_DISTRO]).status();
+        } else {
+            let probe_ok = new_cmd("wsl.exe")
+                .args(["-d", WSL_DISTRO, "--", "true"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if !probe_ok {
+                emit_log(app, "WSL2 distro probe failed with intact VHDX; restarting WSL2 service cleanly...");
+                let _ = new_cmd("wsl.exe").arg("--shutdown").status();
+            }
+        }
+    }
 
     // Step 1: Ensure WSL2 is enabled
     emit_step(app, 1, "active", "Checking Windows Subsystem for Linux (WSL2)...");
@@ -346,9 +618,14 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
     }
     emit_step(app, 1, "done", "WSL2 is ready");
 
-    // Step 2: Import OraRaksha Linux rootfs + one-time Pixi toolchain install
+    // Step 2: Import OraRaksha Linux rootfs into chosen install_root\wsl\distro + Pixi install
     if !wsl_has_distro(WSL_DISTRO) {
-        emit_step(app, 2, "active", "Downloading OraRaksha Linux runtime (~160 MB)...");
+        emit_step(
+            app,
+            2,
+            "active",
+            format!("Downloading OraRaksha Linux runtime to {}...", wsl_dir.display()),
+        );
         let mut dl = new_cmd("curl.exe");
         dl.args([
             "-fL",
@@ -363,7 +640,12 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
             return Err(e);
         }
 
-        emit_step(app, 2, "active", "Importing OraRaksha WSL2 environment...");
+        emit_step(
+            app,
+            2,
+            "active",
+            format!("Importing OraRaksha WSL2 environment into {}...", distro_dir.display()),
+        );
         let mut imp = new_cmd("wsl.exe");
         imp.args([
             "--import",
@@ -380,9 +662,16 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
         let _ = fs::remove_file(&rootfs_tar);
     }
 
-    // Ensure Pixi bioinformatics environment is installed inside WSL2
+    // Problem 2: Check .install-complete marker (not just bin/python), wipe partial envs, COLUMNS=120, copy-link fallback
     let pixi_ready = new_cmd("wsl.exe")
-        .args(["-d", WSL_DISTRO, "--", "test", "-x", "/app/workflow/.pixi/envs/default/bin/python"])
+        .args([
+            "-d",
+            WSL_DISTRO,
+            "--",
+            "test",
+            "-f",
+            "/app/workflow/.pixi/envs/default/.install-complete",
+        ])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
@@ -397,14 +686,35 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
             "--",
             "bash",
             "-lc",
-            "cd /app/workflow && pixi install -e default",
+            "COLUMNS=120 rm -rf /app/workflow/.pixi/envs && cd /app/workflow && COLUMNS=120 pixi install -e default && touch /app/workflow/.pixi/envs/default/.install-complete",
         ]);
-        if let Err(e) = run_streaming(app, pixi) {
-            emit_step(app, 2, "error", &e);
-            return Err(e);
+        if let Err(first_err) = run_streaming(app, pixi) {
+            emit_log(
+                app,
+                format!("Pixi hardlink install failed; retrying once with --link-mode copy...\n{first_err}"),
+            );
+            emit_step(app, 2, "active", "Retrying Pixi install with copy-linking...");
+            let mut pixi_copy = new_cmd("wsl.exe");
+            pixi_copy.args([
+                "-d",
+                WSL_DISTRO,
+                "--",
+                "bash",
+                "-lc",
+                "COLUMNS=120 rm -rf /app/workflow/.pixi/envs && cd /app/workflow && COLUMNS=120 pixi install -e default --link-mode copy && touch /app/workflow/.pixi/envs/default/.install-complete",
+            ]);
+            if let Err(e) = run_streaming(app, pixi_copy) {
+                emit_step(app, 2, "error", &e);
+                return Err(e);
+            }
         }
     }
-    emit_step(app, 2, "done", "OraRaksha WSL2 Linux environment ready");
+    emit_step(app, 2, "done", format!("WSL2 environment ready at {}", distro_dir.display()));
+    let mut cfg = load_config(app);
+    if !cfg.install_completed {
+        cfg.install_completed = true;
+        let _ = save_config(app, &cfg);
+    }
 
     // Step 3: Sync public Hugging Face bucket using pre-installed `hf` inside WSL2
     let ref_fa = res_dir.join("hg38/GRCh38.p14.genome.fa");
@@ -413,11 +723,10 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
             app,
             3,
             "active",
-            format!("Syncing hg38 + ANNOVAR to {} (one-time)...", res_dir.display()),
+            format!("Downloading hg38 + ANNOVAR to {} (one-time)...", res_dir.display()),
         );
-        // Keep HF download & xet cache on the chosen target drive so C: never fills up
         let sync_shell = format!(
-            "mkdir -p '{wsl_res}/.hf_cache' && HF_HOME='{wsl_res}/.hf_cache' HF_XET_CACHE='{wsl_res}/.hf_cache/xet' hf buckets sync '{HF_BUCKET}' '{wsl_res}' && rm -rf '{wsl_res}/.hf_cache'"
+            "COLUMNS=120 mkdir -p '{wsl_res}/.hf_cache' && COLUMNS=120 HF_HOME='{wsl_res}/.hf_cache' HF_XET_CACHE='{wsl_res}/.hf_cache/xet' hf buckets sync '{HF_BUCKET}' '{wsl_res}' && rm -rf '{wsl_res}/.hf_cache'"
         );
         let mut sync = new_cmd("wsl.exe");
         sync.args(["-d", WSL_DISTRO, "--", "bash", "-lc", &sync_shell]);
@@ -430,12 +739,25 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
         emit_step(app, 3, "done", format!("Using existing references at {}", res_dir.display()));
     }
 
-    // Step 4: Start Redis, FastAPI, Celery Worker & Nuxt Web inside WSL2
-    // Update /app/resources symlink directly too so already-imported v0.2.0 WSL2 distros pick up the custom path
+    // Step 4: Problem 3 in-place DB migration & start script patch (ext4 /app/data-local/db), then launch services
     let (web_port, api_port) = ("8088", "8089");
     emit_step(app, 4, "active", "Starting OraRaksha services inside WSL2...");
+    let patch_cmd = format!(
+        "COLUMNS=120 mkdir -p /app/data-local/db '{wsl_root}/data/backups' '{wsl_res}' && \
+         ln -sfn '{wsl_root}/data' /app/data && \
+         ln -sfn '{wsl_res}' /app/resources && \
+         if [ -s /app/data/db/standalone.db ] && [ ! -s /app/data-local/db/standalone.db ]; then cp -f /app/data/db/standalone.db /app/data-local/db/standalone.db; fi && \
+         sed -i 's#sqlite:////app/data/db/standalone.db#sqlite:////app/data-local/db/standalone.db#' /usr/local/bin/oraraksha-start.sh"
+    );
+    let mut patch = new_cmd("wsl.exe");
+    patch.args(["-d", WSL_DISTRO, "-u", "root", "--", "bash", "-lc", &patch_cmd]);
+    if let Err(e) = run_streaming(app, patch) {
+        emit_step(app, 4, "error", &e);
+        return Err(e);
+    }
+
     let start_cmd = format!(
-        "mkdir -p '{wsl_res}' && ln -sfn '{wsl_res}' /app/resources && /usr/local/bin/oraraksha-start.sh '{wsl_root}' '{wsl_res}' '{web_port}' '{api_port}'"
+        "COLUMNS=120 /usr/local/bin/oraraksha-start.sh '{wsl_root}' '{wsl_res}' '{web_port}' '{api_port}'"
     );
     let mut start = new_cmd("wsl.exe");
     start.args(["-d", WSL_DISTRO, "--", "bash", "-lc", &start_cmd]);
@@ -456,7 +778,10 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
         }
         thread::sleep(Duration::from_secs(1));
     }
-    let timeout_msg = format!("Timed out waiting for {target_url}. Check {}\\data\\.tmp\\web.log", root.display());
+    let timeout_msg = format!(
+        "Timed out waiting for {target_url}. Check {}\\data\\.tmp\\web.log",
+        root.display()
+    );
     emit_step(app, 5, "error", &timeout_msg);
     Err(timeout_msg)
 }
@@ -497,11 +822,13 @@ fn cmd_ok(bin: &str, args: &[&str], path_env: &str) -> bool {
 
 #[cfg(not(target_os = "windows"))]
 fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
-    let root = oraraksha_home()?;
+    let root = oraraksha_home(app)?;
+    ensure_install_subdirs(&root)?;
     let bin_dir = root.join("bin");
     let data_dir = root.join("data");
-    let res_dir = resolve_resources_dir(&root);
-    fs::create_dir_all(&res_dir).map_err(|e| format!("Cannot create resources folder '{}': {e}", res_dir.display()))?;
+    let (res_dir, _) = resolve_resources_dir(app, &root);
+    fs::create_dir_all(&res_dir)
+        .map_err(|e| format!("Cannot create resources folder '{}': {e}", res_dir.display()))?;
     let host_home = dirs::home_dir().ok_or("Missing home dir")?;
     let path_env = augmented_path(&bin_dir);
 
@@ -539,6 +866,11 @@ fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
         }
     }
     emit_step(app, 2, "done", "Container engine ready");
+    let mut cfg = load_config(app);
+    if !cfg.install_completed {
+        cfg.install_completed = true;
+        let _ = save_config(app, &cfg);
+    }
 
     let ref_fa = res_dir.join("hg38/GRCh38.p14.genome.fa");
     if !ref_fa.exists() {
@@ -609,6 +941,50 @@ fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
+async fn backup_database(app: AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = oraraksha_home(&app)?;
+        let backups_dir = root.join("data/backups");
+        fs::create_dir_all(&backups_dir).map_err(|e| e.to_string())?;
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let dest = backups_dir.join(format!("standalone_{ts}.db"));
+
+        #[cfg(target_os = "windows")]
+        {
+            if !wsl_has_distro(WSL_DISTRO) {
+                return Err("OraRaksha WSL2 environment is not installed yet.".into());
+            }
+            let wsl_dest = win_to_wsl_path(&dest);
+            let script = format!(
+                "COLUMNS=120 python3 -c \"import os, sqlite3; src='/app/data-local/db/standalone.db'; dst='{wsl_dest}'; \
+                 assert os.path.isfile(src), 'Database file not found yet at ' + src; \
+                 s=sqlite3.connect(src); d=sqlite3.connect(dst); s.backup(d); d.close(); s.close()\""
+            );
+            let mut cmd = new_cmd("wsl.exe");
+            cmd.args(["-d", WSL_DISTRO, "--", "bash", "-lc", &script]);
+            run_streaming(&app, cmd)?;
+            emit_log(&app, format!("Database backed up to {}", dest.display()));
+            Ok(dest.to_string_lossy().to_string())
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let src = root.join("data/db/standalone.db");
+            if !src.is_file() {
+                return Err(format!("Database file not found at {}", src.display()));
+            }
+            fs::copy(&src, &dest).map_err(|e| format!("Backup failed: {e}"))?;
+            emit_log(&app, format!("Database backed up to {}", dest.display()));
+            Ok(dest.to_string_lossy().to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn bootstrap_oraraksha(app: AppHandle) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "windows")]
@@ -626,9 +1002,13 @@ async fn bootstrap_oraraksha(app: AppHandle) -> Result<String, String> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
-            check_storage_preflight,
+            pick_folder,
+            check_install_preflight,
+            confirm_install_root,
             set_resources_dir,
+            backup_database,
             bootstrap_oraraksha
         ])
         .run(tauri::generate_context!())
