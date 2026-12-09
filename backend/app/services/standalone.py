@@ -5,6 +5,7 @@ import csv
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import zipfile
@@ -42,10 +43,24 @@ def sample_sheet_template(mode: str = "somatic_paired") -> str:
     )
 
 
+_WIN_DRIVE_RE = re.compile(r"^([A-Za-z]):[\\/](.*)$")
+
+
+def _normalize_host_path(path_str: str) -> str:
+    """Convert Windows paths (e.g. D:\\data\\a.fq.gz or D:/data/a.fq.gz) to WSL2 /mnt/d/... paths."""
+    s = (path_str or "").strip()
+    m = _WIN_DRIVE_RE.match(s)
+    if m:
+        drive = m.group(1).lower()
+        rest = m.group(2).replace("\\", "/").lstrip("/")
+        return f"/mnt/{drive}/{rest}"
+    return s
+
+
 def _check_fastq_file(path_str: str) -> tuple[bool, str, float]:
     if not path_str:
         return False, "Missing fastq_path", 0.0
-    p = Path(path_str)
+    p = Path(_normalize_host_path(path_str))
     if not p.is_absolute():
         return False, "Path must be an absolute path on the host filesystem", 0.0
     if not p.name.lower().endswith(FASTQ_EXT):
@@ -272,7 +287,7 @@ def verify_and_stage_inputs(
         pid = norm.get("patient_id", "")
         sname = norm.get("sample_name", "")
         stype = norm.get("sample_type", "").lower()
-        fpath = norm.get("fastq_path", "")
+        fpath = _normalize_host_path(norm.get("fastq_path", ""))
         row_errs: list[str] = []
 
         if not pid:
