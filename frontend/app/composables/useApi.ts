@@ -5,7 +5,6 @@ export function useApiBase(): string {
     if (custom && custom.trim()) {
       return custom.trim().replace(/\/+$/, '')
     }
-    return 'http://127.0.0.1:8004/api'
   }
   return String(config.public.apiBase || '/api').replace(/\/+$/, '')
 }

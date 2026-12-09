@@ -27,8 +27,11 @@ const HF_BUCKET: &str = "hf://buckets/anime-sssh/oraraksha";
 const WSL_DISTRO: &str = "OraRaksha";
 
 #[cfg(target_os = "windows")]
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[cfg(target_os = "windows")]
 const WSL_ROOTFS_URL: &str =
-    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.3/oraraksha-wsl-rootfs.tar.gz";
+    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.4/oraraksha-wsl-rootfs.tar.gz";
 
 #[cfg(target_os = "windows")]
 const EMBEDDED_START_SCRIPT: &str = include_str!("../../../deploy/desktop/oraraksha-start.sh");
@@ -668,6 +671,58 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
             return Err(e);
         }
         let _ = fs::remove_file(&rootfs_tar);
+        let mark = format!("echo '{APP_VERSION}' > /app/.oraraksha-version");
+        let _ = new_cmd("wsl.exe")
+            .args(["-d", WSL_DISTRO, "-u", "root", "--", "bash", "-lc", &mark])
+            .status();
+    } else {
+        // Refresh app code inside an already-imported WSL2 distro when desktop version upgrades (keeps Pixi, DB & resources intact)
+        let ver_ok = new_cmd("wsl.exe")
+            .args([
+                "-d",
+                WSL_DISTRO,
+                "--",
+                "bash",
+                "-lc",
+                &format!("grep -qxF '{APP_VERSION}' /app/.oraraksha-version 2>/dev/null"),
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ver_ok {
+            emit_step(
+                app,
+                2,
+                "active",
+                format!("Updating OraRaksha app code to v{APP_VERSION} inside WSL2..."),
+            );
+            let mut dl = new_cmd("curl.exe");
+            dl.args([
+                "-fL",
+                "-C",
+                "-",
+                "-o",
+                rootfs_tar.to_str().unwrap_or("oraraksha-wsl-rootfs.tar.gz"),
+                WSL_ROOTFS_URL,
+            ]);
+            if let Err(e) = run_streaming(app, dl) {
+                emit_step(app, 2, "error", &e);
+                return Err(e);
+            }
+            let wsl_tar = win_to_wsl_path(&rootfs_tar);
+            let extract_cmd = format!(
+                "COLUMNS=120 tar -xzf '{wsl_tar}' -C / app/backend app/frontend/.output usr/local/bin/oraraksha-start.sh && chmod +x /usr/local/bin/oraraksha-start.sh && echo '{APP_VERSION}' > /app/.oraraksha-version"
+            );
+            let mut ext = new_cmd("wsl.exe");
+            ext.args(["-d", WSL_DISTRO, "-u", "root", "--", "bash", "-lc", &extract_cmd]);
+            if let Err(e) = run_streaming(app, ext) {
+                emit_step(app, 2, "error", &e);
+                return Err(e);
+            }
+            let _ = fs::remove_file(&rootfs_tar);
+        }
     }
 
     // Problem 2: Check .install-complete marker (not just bin/python), wipe partial envs, COLUMNS=120, copy-link fallback

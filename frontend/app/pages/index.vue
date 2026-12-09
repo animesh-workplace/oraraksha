@@ -74,6 +74,25 @@ const templateUrl = computed(
   () => `${useApiBase()}/templates/samplesheet?mode=${analysisMode.value}`,
 );
 
+async function downloadTemplate() {
+  try {
+    const text = await apiFetch<string>("/templates/samplesheet", {
+      query: { mode: analysisMode.value },
+    });
+    const blob = new Blob([text], { type: "text/tab-separated-values;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `samplesheet_${analysisMode.value}.tsv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (e: any) {
+    actionError.value = e?.message || "Could not download sample sheet template";
+  }
+}
+
 function onSheetChanged(f: File | null) {
   sheetFile.value = f;
   verifyResult.value = null;
@@ -158,14 +177,12 @@ async function startWorkflow() {
         </p>
       </div>
       <UButton
-        :to="templateUrl"
-        external
-        target="_blank"
         variant="outline"
         color="neutral"
         size="sm"
         icon="i-lucide-file-spreadsheet"
         class="h-9 px-3.5 rounded-[10px] text-[13px] btn-secondary-pro"
+        @click="downloadTemplate"
       >
         Download Sample Sheet Template
       </UButton>
