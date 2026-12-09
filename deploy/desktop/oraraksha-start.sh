@@ -12,6 +12,17 @@ API_PORT="${4:-8089}"
 
 mkdir -p "$BASE_DIR/data/db" "$BASE_DIR/data/projects" "$BASE_DIR/data/.tmp" "$BASE_DIR/data/backups" "$RES_DIR"
 mkdir -p /app/data-local/db
+
+# If /app/data or /app/resources is a real directory (from Dockerfile.wsl mkdir), ln -sfn would nest inside it!
+if [[ -d /app/data && ! -L /app/data ]]; then
+  if [[ -d /app/data/projects ]]; then
+    cp -rn /app/data/projects/. "$BASE_DIR/data/projects/" 2>/dev/null || true
+  fi
+  rm -rf /app/data
+fi
+if [[ -d /app/resources && ! -L /app/resources ]]; then
+  rm -rf /app/resources
+fi
 ln -sfn "$BASE_DIR/data" /app/data
 ln -sfn "$RES_DIR" /app/resources
 

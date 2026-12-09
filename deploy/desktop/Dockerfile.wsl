@@ -29,6 +29,6 @@ COPY workflow /app/workflow
 COPY backend /app/backend
 COPY deploy/desktop/oraraksha-start.sh /usr/local/bin/oraraksha-start.sh
 RUN chmod +x /usr/local/bin/oraraksha-start.sh \
-    && mkdir -p /app/data /app/resources /mnt/c
+    && mkdir -p /app /mnt/c
 
 WORKDIR /app
