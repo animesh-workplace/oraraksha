@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>OraRaksha — Setup & Launch</title>
+  <title>OraRaksha — Setup &amp; Launch</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -22,7 +22,7 @@
       padding: 24px;
     }
     .card {
-      width: min(620px, 94vw);
+      width: min(660px, 95vw);
       background: rgba(255, 255, 255, 0.96);
       border: 1px solid #e2e8f0;
       border-radius: 22px;
@@ -49,33 +49,71 @@
     }
     .bar-fill {
       height: 100%;
-      width: 8%;
+      width: 6%;
       border-radius: 999px;
       background: linear-gradient(90deg, #0f172a 0%, #3b82f6 100%);
       transition: width 320ms ease;
     }
 
-    .steps { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 10px; }
+    .panel {
+      margin-top: 18px;
+      padding: 16px 18px;
+      border-radius: 16px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      display: none;
+    }
+    .panel.warn { border-color: #fcd34d; background: #fffbeb; }
+    .panel.danger { border-color: #fca5a5; background: #fef2f2; }
+    .panel-title { font-size: 13.5px; font-weight: 700; color: #0f172a; }
+    .panel.warn .panel-title { color: #92400e; }
+    .panel.danger .panel-title { color: #991b1b; }
+    .panel-desc { font-size: 12px; color: #475569; margin-top: 4px; line-height: 1.45; }
+    .panel.warn .panel-desc { color: #78350f; }
+    .panel.danger .panel-desc { color: #7f1d1d; }
+    .panel-note {
+      margin-top: 8px; padding: 8px 10px; border-radius: 10px;
+      background: rgba(255,255,255,0.75); border: 1px solid rgba(15,23,42,0.08);
+      font-size: 11.5px; color: #334155; line-height: 1.4; display: none;
+    }
+
+    .drive-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .drive-btn {
+      padding: 6px 11px; border-radius: 9px; border: 1px solid #cbd5e1;
+      background: #fff; color: #0f172a; font-size: 12px; font-weight: 500;
+      cursor: pointer; font-family: ui-monospace, monospace;
+    }
+    .drive-btn.ok { border-color: #10b981; background: #ecfdf5; color: #065f46; }
+    .drive-btn.active { border-color: #0f172a; box-shadow: 0 0 0 2px rgba(15,23,42,0.12); }
+
+    .path-row { display: flex; gap: 8px; margin-top: 12px; }
+    .path-input {
+      flex: 1; padding: 8px 11px; border-radius: 10px; border: 1px solid #cbd5e1;
+      font-size: 12.5px; font-family: ui-monospace, monospace; color: #0f172a; background: #fff;
+    }
+    .btn-ghost {
+      padding: 8px 12px; border-radius: 10px; border: 1px solid #cbd5e1;
+      background: #fff; color: #0f172a; font-size: 12.5px; font-weight: 500; cursor: pointer;
+    }
+    .btn-primary {
+      padding: 8px 15px; border-radius: 10px; border: none;
+      background: #0f172a; color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary:hover { background: #1e293b; }
+    .btn-ghost:hover { border-color: #64748b; }
+
+    .steps { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 9px; }
     .step {
       display: flex; align-items: flex-start; gap: 12px;
-      padding: 11px 14px;
+      padding: 10px 14px;
       border-radius: 14px;
       border: 1px solid #e2e8f0;
       background: #f8fafc;
       transition: background 180ms ease, border-color 180ms ease;
     }
-    .step[data-state="active"] {
-      background: #fffbeb;
-      border-color: #fcd34d;
-    }
-    .step[data-state="done"] {
-      background: #f0fdf4;
-      border-color: #bbf7d0;
-    }
-    .step[data-state="error"] {
-      background: #fef2f2;
-      border-color: #fecaca;
-    }
+    .step[data-state="active"] { background: #fffbeb; border-color: #fcd34d; }
+    .step[data-state="done"] { background: #f0fdf4; border-color: #bbf7d0; }
+    .step[data-state="error"] { background: #fef2f2; border-color: #fecaca; }
     .icon {
       width: 22px; height: 22px; margin-top: 1px; flex-shrink: 0;
       display: grid; place-items: center; border-radius: 999px;
@@ -93,38 +131,11 @@
     }
     @keyframes spin { to { transform: rotate(360deg); } }
 
-    .step-title { font-size: 13.5px; font-weight: 600; color: #0f172a; }
+    .step-title { font-size: 13px; font-weight: 600; color: #0f172a; }
     .step-detail { font-size: 12px; color: #64748b; margin-top: 2px; line-height: 1.35; }
     .step[data-state="active"] .step-detail { color: #92400e; }
     .step[data-state="error"] .step-detail { color: #b91c1c; }
 
-    .storage-box {
-      margin-top: 16px;
-      padding: 14px 16px;
-      border-radius: 14px;
-      border: 1px solid #fcd34d;
-      background: #fffbeb;
-      display: none;
-    }
-    .storage-title { font-size: 13px; font-weight: 700; color: #92400e; }
-    .storage-desc { font-size: 12px; color: #78350f; margin-top: 4px; line-height: 1.4; }
-    .drive-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-    .drive-btn {
-      padding: 6px 11px; border-radius: 9px; border: 1px solid #cbd5e1;
-      background: #fff; color: #0f172a; font-size: 12px; font-weight: 500;
-      cursor: pointer; font-family: ui-monospace, monospace;
-    }
-    .drive-btn.ok { border-color: #10b981; background: #ecfdf5; color: #065f46; }
-    .drive-btn:hover { border-color: #0f172a; }
-    .path-row { display: flex; gap: 8px; margin-top: 10px; }
-    .path-input {
-      flex: 1; padding: 8px 11px; border-radius: 10px; border: 1px solid #cbd5e1;
-      font-size: 12.5px; font-family: ui-monospace, monospace; color: #0f172a; background: #fff;
-    }
-    .save-path {
-      padding: 8px 14px; border-radius: 10px; border: none;
-      background: #0f172a; color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer;
-    }
     .err {
       margin-top: 14px; padding: 11px 14px; border-radius: 12px;
       background: #fef2f2; border: 1px solid #fecaca;
@@ -133,8 +144,9 @@
       font-family: ui-monospace, SFMono-Regular, monospace;
     }
     .actions {
-      margin-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
     }
+    .link-group { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
     .toggle-logs {
       background: transparent; border: none; padding: 4px 0;
       color: #475569; font-size: 12px; font-weight: 500; cursor: pointer;
@@ -168,13 +180,26 @@
         <div class="badge">OR</div>
         <div>
           <h1>OraRaksha Standalone</h1>
-          <div id="headline" class="sub">Preparing your local sequencing environment...</div>
+          <div id="headline" class="sub">Checking install location...</div>
         </div>
       </div>
       <div id="pct" class="pct">0%</div>
     </div>
 
     <div class="bar-wrap"><div id="bar" class="bar-fill"></div></div>
+
+    <!-- Step 0: Install Location / Repair / Custom Resources Picker -->
+    <div id="picker-panel" class="panel">
+      <div id="picker-title" class="panel-title">Choose Install Location</div>
+      <div id="picker-desc" class="panel-desc"></div>
+      <div id="picker-note" class="panel-note"></div>
+      <div id="drive-pills" class="drive-pills"></div>
+      <div class="path-row">
+        <input id="picker-input" class="path-input" type="text" placeholder="e.g. D:\OraRaksha" />
+        <button id="picker-browse" class="btn-ghost" type="button">Browse…</button>
+        <button id="picker-confirm" class="btn-primary" type="button">Confirm &amp; Continue</button>
+      </div>
+    </div>
 
     <ul class="steps">
       <li class="step" data-step="1" data-state="pending">
@@ -214,24 +239,14 @@
       </li>
     </ul>
 
-    <div id="storage-box" class="storage-box">
-      <div class="storage-title" id="storage-title">Low Disk Space for Reference Genomes (~55 GB needed)</div>
-      <div class="storage-desc" id="storage-desc">
-        Pick a drive with enough free space for the one-time download, or enter the path to an existing <code>resources</code> folder (no download needed).
-      </div>
-      <div id="drive-pills" class="drive-pills"></div>
-      <div class="path-row">
-        <input id="res-path" class="path-input" type="text" placeholder="e.g. D:\OraRaksha\resources" />
-        <button id="save-path" class="save-path" type="button">Use Folder &amp; Continue</button>
-      </div>
-    </div>
-
     <div id="err" class="err"></div>
 
     <div class="actions">
-      <div style="display:flex; gap:14px; align-items:center;">
+      <div class="link-group">
         <button id="toggle-logs" class="toggle-logs" type="button">Show technical logs</button>
-        <button id="change-dir" class="toggle-logs" type="button">Change resources folder</button>
+        <button id="change-install" class="toggle-logs" type="button">Change install folder</button>
+        <button id="change-res" class="toggle-logs" type="button">Custom resources folder</button>
+        <button id="backup-db" class="toggle-logs" type="button">Backup database</button>
       </div>
       <button id="retry" class="retry" type="button">Retry Setup</button>
     </div>
@@ -244,18 +259,25 @@
     const errBox = document.getElementById('err');
     const retryBtn = document.getElementById('retry');
     const toggleBtn = document.getElementById('toggle-logs');
-    const changeDirBtn = document.getElementById('change-dir');
-    const storageBox = document.getElementById('storage-box');
-    const storageTitle = document.getElementById('storage-title');
-    const storageDesc = document.getElementById('storage-desc');
+    const changeInstallBtn = document.getElementById('change-install');
+    const changeResBtn = document.getElementById('change-res');
+    const backupDbBtn = document.getElementById('backup-db');
+    const pickerPanel = document.getElementById('picker-panel');
+    const pickerTitle = document.getElementById('picker-title');
+    const pickerDesc = document.getElementById('picker-desc');
+    const pickerNote = document.getElementById('picker-note');
     const drivePills = document.getElementById('drive-pills');
-    const resPathInput = document.getElementById('res-path');
-    const savePathBtn = document.getElementById('save-path');
+    const pickerInput = document.getElementById('picker-input');
+    const pickerBrowse = document.getElementById('picker-browse');
+    const pickerConfirm = document.getElementById('picker-confirm');
     const headline = document.getElementById('headline');
     const bar = document.getElementById('bar');
     const pctEl = document.getElementById('pct');
 
     let logsVisible = false;
+    let pickerMode = 'install'; // 'install' | 'repair' | 'change-install' | 'resources'
+    let lastPreflight = null;
+
     toggleBtn.addEventListener('click', () => {
       logsVisible = !logsVisible;
       logs.style.display = logsVisible ? 'block' : 'none';
@@ -265,6 +287,11 @@
     function appendLog(line) {
       logs.textContent += line + '\n';
       logs.scrollTop = logs.scrollHeight;
+    }
+
+    function showError(msg) {
+      errBox.textContent = String(msg);
+      errBox.style.display = 'block';
     }
 
     function setStep(stepNum, state, detail) {
@@ -284,11 +311,10 @@
       } else {
         icon.textContent = String(stepNum);
       }
-
       const doneCount = document.querySelectorAll('.step[data-state="done"]').length;
       const activeBonus = document.querySelector('.step[data-state="active"]') ? 10 : 0;
       const pct = Math.min(100, doneCount * 20 + activeBonus);
-      bar.style.width = `${Math.max(8, pct)}%`;
+      bar.style.width = `${Math.max(6, pct)}%`;
       pctEl.textContent = `${pct}%`;
     }
 
@@ -296,9 +322,132 @@
       for (let i = 1; i <= 5; i++) setStep(i, 'pending');
     }
 
+    function openPicker(mode, info) {
+      pickerMode = mode;
+      lastPreflight = info;
+      errBox.style.display = 'none';
+      pickerPanel.style.display = 'block';
+      pickerPanel.className = 'panel' + (mode === 'repair' ? ' danger' : mode === 'change-install' || mode === 'resources' ? ' warn' : '');
+      pickerNote.style.display = 'none';
+
+      if (mode === 'install') {
+        headline.textContent = 'Step 0: Choose where OraRaksha should be installed';
+        pickerTitle.textContent = `Choose Install Location (≥ ${info.required_total_gb} GB local drive required)`;
+        pickerDesc.textContent = `Everything—WSL2 Linux runtime (ext4.vhdx), genomic references (~${info.required_resources_gb} GB), project data & temp files (+${info.required_headroom_gb} GB headroom)—will live inside this single folder. Zero files are written to C:\\Users unless you choose it.`;
+        pickerInput.value = info.suggested_root;
+        pickerConfirm.textContent = 'Confirm Location & Install';
+      } else if (mode === 'repair') {
+        headline.textContent = 'Install folder is missing or incomplete — repair required';
+        pickerTitle.textContent = 'Repair & Re-import OraRaksha';
+        pickerDesc.textContent = `Your previously chosen install folder (${info.install_root}) is missing its WSL2 environment. Confirm to re-import into this same folder, or pick a different local fixed drive below.`;
+        pickerInput.value = info.install_root || info.suggested_root;
+        pickerConfirm.textContent = 'Repair & Re-import Here';
+      } else if (mode === 'change-install') {
+        pickerTitle.textContent = 'Change OraRaksha Install Location';
+        pickerDesc.textContent = `Current install folder: ${info.install_root || '(not set)'}. Pick a new local fixed drive with ≥ ${info.required_total_gb} GB free.`;
+        pickerNote.style.display = 'block';
+        pickerNote.textContent = 'Note: Changing the install folder requires re-downloading the Linux runtime (~124 MB) and re-importing the WSL2 environment. Use "Backup database" first to save a copy to <install_root>\\data\\backups\\; existing resources/ and data/ on the old drive remain intact.';
+        pickerInput.value = info.install_root || info.suggested_root;
+        pickerConfirm.textContent = 'Move & Re-import';
+      } else {
+        headline.textContent = 'Choose folder for Genomic Reference Data (~47 GB)';
+        pickerTitle.textContent = `Select Reference Resources Folder (≥ ${info.required_resources_gb} GB needed)`;
+        pickerDesc.textContent = `Current resources path: ${info.resources_dir} (${info.resources_free_gb} GB free). Pick a drive with space to download, or select an existing resources folder (skips download).`;
+        pickerInput.value = info.resources_dir;
+        pickerConfirm.textContent = 'Use Resources Folder';
+      }
+
+      drivePills.innerHTML = '';
+      for (const d of (info.drives || [])) {
+        const isRes = mode === 'resources';
+        const ok = isRes ? d.enough_for_resources : d.enough_for_install;
+        const suggested = isRes ? d.suggested_resources : d.suggested_root;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'drive-btn' + (ok ? ' ok' : '') + (pickerInput.value.toLowerCase() === suggested.toLowerCase() ? ' active' : '');
+        b.textContent = `${d.name} (${d.free_gb} GB free${ok ? ' ✓' : ''})`;
+        b.addEventListener('click', () => {
+          pickerInput.value = suggested;
+          for (const sib of drivePills.querySelectorAll('.drive-btn')) sib.classList.remove('active');
+          b.classList.add('active');
+        });
+        drivePills.appendChild(b);
+      }
+    }
+
+    pickerBrowse.addEventListener('click', async () => {
+      try {
+        const picked = await window.__TAURI__.core.invoke('pick_folder', { defaultPath: pickerInput.value || null });
+        if (picked) pickerInput.value = picked;
+      } catch (e) {
+        showError(e);
+      }
+    });
+
+    pickerConfirm.addEventListener('click', async () => {
+      errBox.style.display = 'none';
+      const chosen = pickerInput.value.trim();
+      if (!chosen) {
+        showError('Please select or enter a folder path.');
+        return;
+      }
+      try {
+        if (pickerMode === 'resources') {
+          const updated = await window.__TAURI__.core.invoke('set_resources_dir', { path: chosen });
+          if (updated.needs_resources_picker) {
+            openPicker('resources', updated);
+            showError(`Selected folder has only ${updated.resources_free_gb} GB free (${updated.required_resources_gb} GB needed) and no existing hg38 genome was found there.`);
+            return;
+          }
+        } else {
+          const updated = await window.__TAURI__.core.invoke('confirm_install_root', {
+            path: chosen,
+            repair: pickerMode === 'repair',
+          });
+          if (updated.needs_resources_picker) {
+            openPicker('resources', updated);
+            return;
+          }
+        }
+        pickerPanel.style.display = 'none';
+        await launch();
+      } catch (e) {
+        showError(e);
+      }
+    });
+
+    changeInstallBtn.addEventListener('click', async () => {
+      try {
+        const info = await window.__TAURI__.core.invoke('check_install_preflight');
+        openPicker(info.has_completed_install ? 'change-install' : 'install', info);
+      } catch (e) {
+        showError(e);
+      }
+    });
+
+    changeResBtn.addEventListener('click', async () => {
+      try {
+        const info = await window.__TAURI__.core.invoke('check_install_preflight');
+        openPicker('resources', info);
+      } catch (e) {
+        showError(e);
+      }
+    });
+
+    backupDbBtn.addEventListener('click', async () => {
+      errBox.style.display = 'none';
+      try {
+        const saved = await window.__TAURI__.core.invoke('backup_database');
+        headline.textContent = `Database backed up to ${saved}`;
+      } catch (e) {
+        showError(e);
+      }
+    });
+
     async function launch() {
       errBox.style.display = 'none';
       retryBtn.style.display = 'none';
+      pickerPanel.style.display = 'none';
       resetSteps();
       headline.textContent = 'Preparing your local sequencing environment...';
       try {
@@ -306,8 +455,7 @@
         window.location.replace(url);
       } catch (e) {
         headline.textContent = 'Setup paused — see details below';
-        errBox.textContent = String(e);
-        errBox.style.display = 'block';
+        showError(e);
         retryBtn.style.display = 'inline-block';
         if (!logsVisible) {
           logsVisible = true;
@@ -317,71 +465,31 @@
       }
     }
 
-    function renderStoragePicker(info, forced) {
-      storageBox.style.display = 'block';
-      resPathInput.value = info.current_path;
-      if (info.needs_selection) {
-        storageTitle.textContent = `Low Disk Space (${info.free_gb} GB free, ~${info.required_gb} GB needed)`;
-        storageDesc.textContent = `Current location (${info.current_path}) does not have enough free space. Select another drive below, or point to an existing resources folder (skips download).`;
-      } else if (forced) {
-        storageTitle.textContent = 'Select Reference Resources Folder';
-        storageDesc.textContent = `Current location: ${info.current_path} (${info.free_gb} GB free). Choose another drive or point to an existing resources folder.`;
-      }
-      drivePills.innerHTML = '';
-      for (const d of (info.drives || [])) {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'drive-btn' + (d.enough_space ? ' ok' : '');
-        b.textContent = `${d.name} (${d.free_gb} GB free${d.enough_space ? ' ✓' : ''})`;
-        b.addEventListener('click', () => { resPathInput.value = d.suggested_path; });
-        drivePills.appendChild(b);
-      }
-    }
-
-    async function preflightAndLaunch(skipPicker) {
+    async function preflightAndLaunch() {
       errBox.style.display = 'none';
       retryBtn.style.display = 'none';
-      storageBox.style.display = 'none';
       try {
-        const info = await window.__TAURI__.core.invoke('check_storage_preflight');
-        if (!skipPicker && info.needs_selection) {
-          headline.textContent = 'Choose where to store genomic reference data (~47 GB)';
-          renderStoragePicker(info, false);
+        const info = await window.__TAURI__.core.invoke('check_install_preflight');
+        lastPreflight = info;
+        if (info.needs_install_root) {
+          openPicker('install', info);
+          return;
+        }
+        if (info.broken_install) {
+          openPicker('repair', info);
+          return;
+        }
+        if (info.needs_resources_picker) {
+          openPicker('resources', info);
           return;
         }
       } catch (e) {
-        appendLog('Storage check note: ' + String(e));
+        showError(e);
+        retryBtn.style.display = 'inline-block';
+        return;
       }
       await launch();
     }
-
-    changeDirBtn.addEventListener('click', async () => {
-      try {
-        const info = await window.__TAURI__.core.invoke('check_storage_preflight');
-        renderStoragePicker(info, true);
-      } catch (e) {
-        errBox.textContent = String(e);
-        errBox.style.display = 'block';
-      }
-    });
-
-    savePathBtn.addEventListener('click', async () => {
-      errBox.style.display = 'none';
-      try {
-        const updated = await window.__TAURI__.core.invoke('set_resources_dir', { path: resPathInput.value });
-        if (updated.needs_selection) {
-          renderStoragePicker(updated, false);
-          errBox.textContent = `Selected drive still has only ${updated.free_gb} GB free (${updated.required_gb} GB recommended) and no existing hg38 genome was found there. Pick a larger drive or an existing resources folder.`;
-          errBox.style.display = 'block';
-          return;
-        }
-        storageBox.style.display = 'none';
-        await launch();
-      } catch (e) {
-        errBox.textContent = String(e);
-        errBox.style.display = 'block';
-      }
-    });
 
     async function init() {
       try {
@@ -393,8 +501,8 @@
       } catch (e) {
         appendLog('Event listener warning: ' + String(e));
       }
-      retryBtn.addEventListener('click', () => preflightAndLaunch(false));
-      preflightAndLaunch(false);
+      retryBtn.addEventListener('click', preflightAndLaunch);
+      preflightAndLaunch();
     }
     init();
   </script>
