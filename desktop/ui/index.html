@@ -98,6 +98,33 @@
     .step[data-state="active"] .step-detail { color: #92400e; }
     .step[data-state="error"] .step-detail { color: #b91c1c; }
 
+    .storage-box {
+      margin-top: 16px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      border: 1px solid #fcd34d;
+      background: #fffbeb;
+      display: none;
+    }
+    .storage-title { font-size: 13px; font-weight: 700; color: #92400e; }
+    .storage-desc { font-size: 12px; color: #78350f; margin-top: 4px; line-height: 1.4; }
+    .drive-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .drive-btn {
+      padding: 6px 11px; border-radius: 9px; border: 1px solid #cbd5e1;
+      background: #fff; color: #0f172a; font-size: 12px; font-weight: 500;
+      cursor: pointer; font-family: ui-monospace, monospace;
+    }
+    .drive-btn.ok { border-color: #10b981; background: #ecfdf5; color: #065f46; }
+    .drive-btn:hover { border-color: #0f172a; }
+    .path-row { display: flex; gap: 8px; margin-top: 10px; }
+    .path-input {
+      flex: 1; padding: 8px 11px; border-radius: 10px; border: 1px solid #cbd5e1;
+      font-size: 12.5px; font-family: ui-monospace, monospace; color: #0f172a; background: #fff;
+    }
+    .save-path {
+      padding: 8px 14px; border-radius: 10px; border: none;
+      background: #0f172a; color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
     .err {
       margin-top: 14px; padding: 11px 14px; border-radius: 12px;
       background: #fef2f2; border: 1px solid #fecaca;
@@ -187,10 +214,25 @@
       </li>
     </ul>
 
+    <div id="storage-box" class="storage-box">
+      <div class="storage-title" id="storage-title">Low Disk Space for Reference Genomes (~55 GB needed)</div>
+      <div class="storage-desc" id="storage-desc">
+        Pick a drive with enough free space for the one-time download, or enter the path to an existing <code>resources</code> folder (no download needed).
+      </div>
+      <div id="drive-pills" class="drive-pills"></div>
+      <div class="path-row">
+        <input id="res-path" class="path-input" type="text" placeholder="e.g. D:\OraRaksha\resources" />
+        <button id="save-path" class="save-path" type="button">Use Folder &amp; Continue</button>
+      </div>
+    </div>
+
     <div id="err" class="err"></div>
 
     <div class="actions">
-      <button id="toggle-logs" class="toggle-logs" type="button">Show technical logs</button>
+      <div style="display:flex; gap:14px; align-items:center;">
+        <button id="toggle-logs" class="toggle-logs" type="button">Show technical logs</button>
+        <button id="change-dir" class="toggle-logs" type="button">Change resources folder</button>
+      </div>
       <button id="retry" class="retry" type="button">Retry Setup</button>
     </div>
 
@@ -202,6 +244,13 @@
     const errBox = document.getElementById('err');
     const retryBtn = document.getElementById('retry');
     const toggleBtn = document.getElementById('toggle-logs');
+    const changeDirBtn = document.getElementById('change-dir');
+    const storageBox = document.getElementById('storage-box');
+    const storageTitle = document.getElementById('storage-title');
+    const storageDesc = document.getElementById('storage-desc');
+    const drivePills = document.getElementById('drive-pills');
+    const resPathInput = document.getElementById('res-path');
+    const savePathBtn = document.getElementById('save-path');
     const headline = document.getElementById('headline');
     const bar = document.getElementById('bar');
     const pctEl = document.getElementById('pct');
@@ -268,6 +317,72 @@
       }
     }
 
+    function renderStoragePicker(info, forced) {
+      storageBox.style.display = 'block';
+      resPathInput.value = info.current_path;
+      if (info.needs_selection) {
+        storageTitle.textContent = `Low Disk Space (${info.free_gb} GB free, ~${info.required_gb} GB needed)`;
+        storageDesc.textContent = `Current location (${info.current_path}) does not have enough free space. Select another drive below, or point to an existing resources folder (skips download).`;
+      } else if (forced) {
+        storageTitle.textContent = 'Select Reference Resources Folder';
+        storageDesc.textContent = `Current location: ${info.current_path} (${info.free_gb} GB free). Choose another drive or point to an existing resources folder.`;
+      }
+      drivePills.innerHTML = '';
+      for (const d of (info.drives || [])) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'drive-btn' + (d.enough_space ? ' ok' : '');
+        b.textContent = `${d.name} (${d.free_gb} GB free${d.enough_space ? ' ✓' : ''})`;
+        b.addEventListener('click', () => { resPathInput.value = d.suggested_path; });
+        drivePills.appendChild(b);
+      }
+    }
+
+    async function preflightAndLaunch(skipPicker) {
+      errBox.style.display = 'none';
+      retryBtn.style.display = 'none';
+      storageBox.style.display = 'none';
+      try {
+        const info = await window.__TAURI__.core.invoke('check_storage_preflight');
+        if (!skipPicker && info.needs_selection) {
+          headline.textContent = 'Choose where to store genomic reference data (~47 GB)';
+          renderStoragePicker(info, false);
+          return;
+        }
+      } catch (e) {
+        appendLog('Storage check note: ' + String(e));
+      }
+      await launch();
+    }
+
+    changeDirBtn.addEventListener('click', async () => {
+      try {
+        const info = await window.__TAURI__.core.invoke('check_storage_preflight');
+        renderStoragePicker(info, true);
+      } catch (e) {
+        errBox.textContent = String(e);
+        errBox.style.display = 'block';
+      }
+    });
+
+    savePathBtn.addEventListener('click', async () => {
+      errBox.style.display = 'none';
+      try {
+        const updated = await window.__TAURI__.core.invoke('set_resources_dir', { path: resPathInput.value });
+        if (updated.needs_selection) {
+          renderStoragePicker(updated, false);
+          errBox.textContent = `Selected drive still has only ${updated.free_gb} GB free (${updated.required_gb} GB recommended) and no existing hg38 genome was found there. Pick a larger drive or an existing resources folder.`;
+          errBox.style.display = 'block';
+          return;
+        }
+        storageBox.style.display = 'none';
+        await launch();
+      } catch (e) {
+        errBox.textContent = String(e);
+        errBox.style.display = 'block';
+      }
+    });
+
     async function init() {
       try {
         await window.__TAURI__.event.listen('bootstrap-log', (ev) => appendLog(ev.payload));
@@ -278,8 +393,8 @@
       } catch (e) {
         appendLog('Event listener warning: ' + String(e));
       }
-      retryBtn.addEventListener('click', launch);
-      launch();
+      retryBtn.addEventListener('click', () => preflightAndLaunch(false));
+      preflightAndLaunch(false);
     }
     init();
   </script>

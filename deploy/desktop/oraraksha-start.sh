@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Starts OraRaksha services (Redis, FastAPI API, Celery Worker, Nuxt Web) inside WSL2.
-# Usage: /usr/local/bin/oraraksha-start.sh <wsl_oraraksha_dir> [web_port] [api_port]
+# Usage: /usr/local/bin/oraraksha-start.sh <wsl_oraraksha_dir> [wsl_resources_dir] [web_port] [api_port]
 set -euo pipefail
 
 BASE_DIR="${1:-/app}"
-WEB_PORT="${2:-8088}"
-API_PORT="${3:-8089}"
+RES_DIR="${2:-$BASE_DIR/resources}"
+WEB_PORT="${3:-8088}"
+API_PORT="${4:-8089}"
 
-mkdir -p "$BASE_DIR/data/db" "$BASE_DIR/data/projects" "$BASE_DIR/data/.tmp" "$BASE_DIR/resources"
+mkdir -p "$BASE_DIR/data/db" "$BASE_DIR/data/projects" "$BASE_DIR/data/.tmp" "$RES_DIR"
 ln -sfn "$BASE_DIR/data" /app/data
-ln -sfn "$BASE_DIR/resources" /app/resources
+ln -sfn "$RES_DIR" /app/resources
 
 # Ensure Pixi environment is installed (one-time)
 if [[ ! -x /app/workflow/.pixi/envs/default/bin/python ]]; then

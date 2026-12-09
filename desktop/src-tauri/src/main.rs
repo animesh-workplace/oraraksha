@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -27,7 +27,32 @@ const WSL_DISTRO: &str = "OraRaksha";
 
 #[cfg(target_os = "windows")]
 const WSL_ROOTFS_URL: &str =
-    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.0/oraraksha-wsl-rootfs.tar.gz";
+    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.1/oraraksha-wsl-rootfs.tar.gz";
+
+const REQUIRED_RESOURCES_GB: u64 = 55;
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+struct DesktopConfig {
+    resources_dir: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct DriveInfo {
+    name: String,
+    suggested_path: String,
+    free_gb: u64,
+    enough_space: bool,
+}
+
+#[derive(Clone, Serialize)]
+struct StorageCheck {
+    current_path: String,
+    free_gb: u64,
+    required_gb: u64,
+    already_present: bool,
+    needs_selection: bool,
+    drives: Vec<DriveInfo>,
+}
 
 #[derive(Clone, Serialize)]
 struct StepUpdate {
@@ -70,6 +95,139 @@ fn oraraksha_home() -> Result<PathBuf, String> {
         fs::create_dir_all(root.join(sub)).map_err(|e| e.to_string())?;
     }
     Ok(root)
+}
+
+fn load_config(root: &Path) -> DesktopConfig {
+    let p = root.join("config.json");
+    fs::read_to_string(p)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_config(root: &Path, cfg: &DesktopConfig) -> Result<(), String> {
+    let p = root.join("config.json");
+    let body = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    fs::write(p, body).map_err(|e| e.to_string())
+}
+
+fn resolve_resources_dir(root: &Path) -> PathBuf {
+    let cfg = load_config(root);
+    if let Some(custom) = cfg.resources_dir {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    root.join("resources")
+}
+
+#[cfg(target_os = "windows")]
+fn list_drives_and_free_gb() -> Vec<DriveInfo> {
+    let ps = "Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Free -ne $null } | ForEach-Object { \"$($_.Name)|$([math]::Floor($_.Free / 1GB))\" }";
+    let out = new_cmd("powershell.exe")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default();
+    let mut drives = Vec::new();
+    for line in out.lines() {
+        let parts: Vec<&str> = line.trim().split('|').collect();
+        if parts.len() == 2 {
+            let letter = parts[0].trim();
+            if let Ok(free_gb) = parts[1].trim().parse::<u64>() {
+                drives.push(DriveInfo {
+                    name: format!("{letter}:\\"),
+                    suggested_path: format!("{letter}:\\OraRaksha\\resources"),
+                    free_gb,
+                    enough_space: free_gb >= REQUIRED_RESOURCES_GB,
+                });
+            }
+        }
+    }
+    drives
+}
+
+#[cfg(not(target_os = "windows"))]
+fn list_drives_and_free_gb() -> Vec<DriveInfo> {
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
+    let free_gb = free_gb_for_path(&home);
+    vec![DriveInfo {
+        name: home.to_string_lossy().to_string(),
+        suggested_path: home.join("OraRaksha/resources").to_string_lossy().to_string(),
+        free_gb,
+        enough_space: free_gb >= REQUIRED_RESOURCES_GB,
+    }]
+}
+
+fn free_gb_for_path(path: &Path) -> u64 {
+    #[cfg(target_os = "windows")]
+    {
+        let s = path.to_string_lossy();
+        let bytes = s.as_bytes();
+        let letter = if bytes.len() >= 2 && bytes[1] == b':' {
+            (bytes[0] as char).to_ascii_uppercase().to_string()
+        } else {
+            "C".to_string()
+        };
+        let ps = format!("$d = Get-PSDrive -Name '{letter}' -ErrorAction SilentlyContinue; if ($d) {{ [math]::Floor($d.Free / 1GB) }}");
+        let out = new_cmd("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        out.parse::<u64>().unwrap_or(0)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let probe = if path.exists() {
+            path.to_path_buf()
+        } else {
+            path.parent().unwrap_or(Path::new("/")).to_path_buf()
+        };
+        let out = new_cmd("df")
+            .args(["-BG", "--output=avail", probe.to_str().unwrap_or("/")])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            .unwrap_or_default();
+        out.lines()
+            .nth(1)
+            .and_then(|s| s.trim().trim_end_matches('G').parse::<u64>().ok())
+            .unwrap_or(0)
+    }
+}
+
+#[tauri::command]
+fn check_storage_preflight() -> Result<StorageCheck, String> {
+    let root = oraraksha_home()?;
+    let res_dir = resolve_resources_dir(&root);
+    let already_present = res_dir.join("hg38/GRCh38.p14.genome.fa").exists();
+    let free_gb = free_gb_for_path(&res_dir);
+    let drives = list_drives_and_free_gb();
+    let needs_selection = !already_present && free_gb < REQUIRED_RESOURCES_GB;
+    Ok(StorageCheck {
+        current_path: res_dir.to_string_lossy().to_string(),
+        free_gb,
+        required_gb: REQUIRED_RESOURCES_GB,
+        already_present,
+        needs_selection,
+        drives,
+    })
+}
+
+#[tauri::command]
+fn set_resources_dir(path: String) -> Result<StorageCheck, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("Resources folder path cannot be empty.".into());
+    }
+    let target = PathBuf::from(trimmed);
+    fs::create_dir_all(&target).map_err(|e| format!("Cannot access or create '{}': {e}", target.display()))?;
+    let root = oraraksha_home()?;
+    let mut cfg = load_config(&root);
+    cfg.resources_dir = Some(target.to_string_lossy().to_string());
+    save_config(&root, &cfg)?;
+    check_storage_preflight()
 }
 
 fn run_streaming(app: &AppHandle, mut cmd: Command) -> Result<(), String> {
@@ -154,7 +312,8 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
     let wsl_dir = root.join("wsl");
     let distro_dir = wsl_dir.join("distro");
     let rootfs_tar = wsl_dir.join("oraraksha-wsl-rootfs.tar.gz");
-    let res_dir = root.join("resources");
+    let res_dir = resolve_resources_dir(&root);
+    fs::create_dir_all(&res_dir).map_err(|e| format!("Cannot create resources folder '{}': {e}", res_dir.display()))?;
     let wsl_root = win_to_wsl_path(&root);
     let wsl_res = win_to_wsl_path(&res_dir);
 
@@ -256,39 +415,30 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
             "active",
             format!("Syncing hg38 + ANNOVAR to {} (one-time)...", res_dir.display()),
         );
+        // Keep HF download & xet cache on the chosen target drive so C: never fills up
+        let sync_shell = format!(
+            "mkdir -p '{wsl_res}/.hf_cache' && HF_HOME='{wsl_res}/.hf_cache' HF_XET_CACHE='{wsl_res}/.hf_cache/xet' hf buckets sync '{HF_BUCKET}' '{wsl_res}' && rm -rf '{wsl_res}/.hf_cache'"
+        );
         let mut sync = new_cmd("wsl.exe");
-        sync.args([
-            "-d",
-            WSL_DISTRO,
-            "--",
-            "hf",
-            "buckets",
-            "sync",
-            HF_BUCKET,
-            &wsl_res,
-        ]);
+        sync.args(["-d", WSL_DISTRO, "--", "bash", "-lc", &sync_shell]);
         if let Err(e) = run_streaming(app, sync) {
             emit_step(app, 3, "error", &e);
             return Err(e);
         }
-        emit_step(app, 3, "done", "Reference genomes & ANNOVAR synced");
+        emit_step(app, 3, "done", format!("Reference genomes synced to {}", res_dir.display()));
     } else {
-        emit_step(app, 3, "done", "Reference genomes already installed locally");
+        emit_step(app, 3, "done", format!("Using existing references at {}", res_dir.display()));
     }
 
     // Step 4: Start Redis, FastAPI, Celery Worker & Nuxt Web inside WSL2
+    // Update /app/resources symlink directly too so already-imported v0.2.0 WSL2 distros pick up the custom path
     let (web_port, api_port) = ("8088", "8089");
     emit_step(app, 4, "active", "Starting OraRaksha services inside WSL2...");
+    let start_cmd = format!(
+        "mkdir -p '{wsl_res}' && ln -sfn '{wsl_res}' /app/resources && /usr/local/bin/oraraksha-start.sh '{wsl_root}' '{wsl_res}' '{web_port}' '{api_port}'"
+    );
     let mut start = new_cmd("wsl.exe");
-    start.args([
-        "-d",
-        WSL_DISTRO,
-        "--",
-        "/usr/local/bin/oraraksha-start.sh",
-        &wsl_root,
-        web_port,
-        api_port,
-    ]);
+    start.args(["-d", WSL_DISTRO, "--", "bash", "-lc", &start_cmd]);
     if let Err(e) = run_streaming(app, start) {
         emit_step(app, 4, "error", &e);
         return Err(e);
@@ -350,7 +500,8 @@ fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
     let root = oraraksha_home()?;
     let bin_dir = root.join("bin");
     let data_dir = root.join("data");
-    let res_dir = root.join("resources");
+    let res_dir = resolve_resources_dir(&root);
+    fs::create_dir_all(&res_dir).map_err(|e| format!("Cannot create resources folder '{}': {e}", res_dir.display()))?;
     let host_home = dirs::home_dir().ok_or("Missing home dir")?;
     let path_env = augmented_path(&bin_dir);
 
@@ -475,7 +626,11 @@ async fn bootstrap_oraraksha(app: AppHandle) -> Result<String, String> {
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![bootstrap_oraraksha])
+        .invoke_handler(tauri::generate_handler![
+            check_storage_preflight,
+            set_resources_dir,
+            bootstrap_oraraksha
+        ])
         .run(tauri::generate_context!())
         .expect("error while running OraRaksha desktop");
 }
