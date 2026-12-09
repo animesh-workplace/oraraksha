@@ -21,38 +21,38 @@ Replace this placeholder with a concise description of what this project does, w
 - Fixed Windows WSL2 bootstrap Problems 1, 2, 3 (v0.2.2): (1) pre-Step-1 stale WSL distro self-heal (wsl --shutdown + --unregister only when ext4.vhdx is missing); (2) Pixi .install-complete marker + rm -rf .pixi/envs + COLUMNS=120 + --link-mode copy fallback; (3) SQLite WAL DB moved to WSL2 ext4...
 
 ## Notes
-- Pruned dead legacy v1 Flask PoC, multi-server deploy/scripts, unused frontend components/pages/composables, and 9 unused npm packages (gosling.js, gsap, lenis, old fonts/icons) from standalone branch; client bundle dropped from 7.49 MB to 3.14 MB.
-- New feature: feat(desktop): auto-install Podman, compose provider & uv on first run [desktop/src-tauri/src/main.rs]
-- Desktop Tauri v2 gotchas solved: (1) bundle.icon must be explicitly declared in desktop/src-tauri/tauri.conf.json for Linux AppImage linuxdeploy; (2) Windows/macOS/Linux launcher auto-installs Podman + standalone docker-compose + uv/hf CLI and mounts HOST_HOME to /host_home on Windows; (3) Linux...
-- New feature: feat(desktop): suppress Windows console popups, add 5-step setup UI & Windows-only v0.1.2 release [desktop/src-tauri/src/main.rs]
-- Tauri v2 ACL is deny-by-default: desktop/src-tauri/capabilities/default.json MUST grant core:default + core:event:default to window 'main', otherwise window.__TAURI__.event.listen() rejects and blocks logs/step updates.
-- Windows Podman gotcha: running 'podman machine start' under Win32 CREATE_NO_WINDOW causes 'your 131072x1 screen size is bogus' and kills win-sshproxy.exe. Solution: run podman machine init/start via PowerShell Start-Process -WindowStyle Hidden (allocates a real hidden console) and check 'podman...
-- New feature: feat(desktop): switch Windows to Direct WSL2 rootfs (drop Podman, v0.2.0) [deploy/desktop/oraraksha-start.sh]
-- New feature: feat(desktop): add pre-download disk space check, drive/folder picker & off-C HF cache (v0.2.1) [deploy/desktop/oraraksha-start.sh]
-- New feature: feat(desktop): user-chosen install root + fix Windows WSL2 Problems 1-3 (v0.2.2) [backend/app/db/session.py]
-- WSL2 idle-shutdown gotcha (v0.2.3): WSL2 auto-terminates a distro ~8s after the last foreground wsl.exe exits, killing nohup background services with empty logs. Fixed by holding a persistent 'wsl.exe -d OraRaksha -- sleep infinity' Child in Tauri WslKeepAlive state (killed on RunEvent::Exit)...
+- Release v0.1.3 (63fc0f3): Awaited Tauri event listeners before launch(), joined stdout/stderr reader threads so command errors display stderr, moved install dir from ~/.oraraksha to visible ~/OraRaksha, removed hardcoded podman machine --cpus/--memory flags.
+- Release v0.1.4 (ca9d4af): Added desktop/src-tauri/capabilities/default.json (core:default + core:event:default) so Tauri v2 ACL permits bootstrap-log/bootstrap-step events; wrapped event.listen in try/catch.
+- Release v0.1.5 (a47cc48): Fixed Windows Podman '131072x1 screen size is bogus' / win-sshproxy.exe failure by running podman machine init/start via PowerShell Start-Process -WindowStyle Hidden.
+- Release v0.2.0 (b0d4ec4..7b9e3c6): Dropped Podman/Docker completely on Windows in favor of Direct WSL2 (wsl --import OraRaksha from ~124 MB oraraksha-wsl-rootfs.tar.gz built from deploy/desktop/Dockerfile.wsl with oven/bun:1.3.11-slim + Pixi + hf + Redis + FastAPI + Celery + Nuxt).
+- Release v0.2.1 (367fcbe): Added pre-download disk space check + drive/folder picker when C: lacks 55 GB, routed HF_HOME/HF_XET_CACHE to chosen target drive, and synced custom /app/resources symlink.
+- Release v0.2.2 (ba3e45c): Problem 0 user-chosen install_root (tauri-plugin-dialog, DriveType=3 fixed-disk >=70 GB check, zero C:\Users files); Problem 1 stale WSL2 registration self-heal before wsl --status; Problem 2 Pixi .install-complete marker + rm -rf .pixi/envs + COLUMNS=120 + --link-mode...
+- Release v0.2.3 (4a64f4e): Fixed empty api.log/web.log & :8088 timeout caused by WSL2 8s idle shutdown by holding persistent 'wsl.exe -d OraRaksha -- sleep infinity' in WslKeepAlive state, using setsid -f + 0.0.0.0 bind + curl health check, and in-place include_str! sync of oraraksha-start.sh.
+- Release v0.2.4 (0ecef86): Fixed desktop useApiBase() ignoring :8089 (had leftover :8004 override), added Blob template download, added _normalize_host_path() supporting D:\... & D:/... Windows paths alongside /mnt/d/..., and added /app/.oraraksha-version in-place upgrades.
+- Release v0.2.5 (be8eb6b): Fixed Celery module typo (app.workers.celery_app -> app.worker.celery_app:celery_app) in oraraksha-start.sh + compose.yml, added native save_text_file Tauri Save As dialog for WebView2 sample sheet download, and added pkill before tar upgrade.
+- Release v0.2.6 (e65a65b): Fixed SIGTERM exit code 15 during upgrade caused by pkill -f matching its own bash -lc argv by using bracketed [u]vicorn / [c]elery / [/]app regexes.
 
 ## Key files
 - `desktop/src-tauri/tauri.conf.json`
 - `desktop/src-tauri/src/main.rs`
 - `desktop/src-tauri/Cargo.toml`
-- `desktop/src-tauri/Cargo.lock`
 - `desktop/package.json`
+- `desktop/src-tauri/Cargo.lock`
 - `desktop/ui/index.html`
+- `deploy/desktop/oraraksha-start.sh`
 - `desktop/src-tauri/capabilities/default.json`
 - `deploy/desktop/Dockerfile.wsl`
-- `deploy/desktop/oraraksha-start.sh`
+- `deploy/desktop/compose.yml`
+- `oraraksha-start.sh`
 - `backend/app/services/runner.py`
 - `workflow/rules/qc_trim.smk`
 - `deploy/standalone/compose.yml`
-- `deploy/desktop/compose.yml`
 - `.github/workflows/release-desktop.yml`
+- `/app/data-local/db/standalone.db`
+- `frontend/app/pages/index.vue`
 - `/app/data/.tmp`
 - `infra/gatus-config.yaml`
 - `infra/nginx/portals.d/oraraksha.conf`
-- `deploy/server-a/docker-compose.yml`
-- `FilePondUploader.vue`
-- `default.yaml`
 
 ## Open questions
 - None logged yet.
