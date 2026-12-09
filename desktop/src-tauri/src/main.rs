@@ -31,7 +31,7 @@ const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(target_os = "windows")]
 const WSL_ROOTFS_URL: &str =
-    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.5/oraraksha-wsl-rootfs.tar.gz";
+    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.6/oraraksha-wsl-rootfs.tar.gz";
 
 #[cfg(target_os = "windows")]
 const EMBEDDED_START_SCRIPT: &str = include_str!("../../../deploy/desktop/oraraksha-start.sh");
@@ -731,10 +731,11 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
                 return Err(e);
             }
             let wsl_tar = win_to_wsl_path(&rootfs_tar);
+            // Bracketed first chars ([u]vicorn, etc.) prevent pkill -f from matching its own bash -lc argv (SIGTERM = exit 15)
             let extract_cmd = format!(
-                "COLUMNS=120 pkill -f 'uvicorn app.main:app' || true; \
-                 pkill -f 'celery.*celery_app' || true; \
-                 pkill -f '/app/frontend/.output/server/index.mjs' || true; \
+                "COLUMNS=120 pkill -f '[u]vicorn app.main:app' || true; \
+                 pkill -f '[c]elery.*celery_app' || true; \
+                 pkill -f '[/]app/frontend/.output/server/index.mjs' || true; \
                  tar -xzf '{wsl_tar}' -C / app/backend app/frontend/.output usr/local/bin/oraraksha-start.sh && \
                  chmod +x /usr/local/bin/oraraksha-start.sh && \
                  echo '{APP_VERSION}' > /app/.oraraksha-version"
