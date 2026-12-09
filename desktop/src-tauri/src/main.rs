@@ -31,7 +31,7 @@ const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(target_os = "windows")]
 const WSL_ROOTFS_URL: &str =
-    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.4/oraraksha-wsl-rootfs.tar.gz";
+    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.5/oraraksha-wsl-rootfs.tar.gz";
 
 #[cfg(target_os = "windows")]
 const EMBEDDED_START_SCRIPT: &str = include_str!("../../../deploy/desktop/oraraksha-start.sh");
@@ -389,6 +389,25 @@ async fn pick_folder(app: AppHandle, default_path: Option<String>) -> Result<Opt
 }
 
 #[tauri::command]
+async fn save_text_file(app: AppHandle, default_name: String, content: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app
+            .dialog()
+            .file()
+            .set_file_name(&default_name)
+            .blocking_save_file();
+        let Some(file_path) = picked else {
+            return Ok(None);
+        };
+        let path = PathBuf::from(file_path.to_string());
+        fs::write(&path, content.as_bytes()).map_err(|e| format!("Failed to save file: {e}"))?;
+        Ok(Some(path.to_string_lossy().to_string()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 fn check_install_preflight(app: AppHandle) -> Result<InstallPreflight, String> {
     let cfg = load_config(&app);
     let drives = list_drives_and_free_gb();
@@ -713,7 +732,12 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
             }
             let wsl_tar = win_to_wsl_path(&rootfs_tar);
             let extract_cmd = format!(
-                "COLUMNS=120 tar -xzf '{wsl_tar}' -C / app/backend app/frontend/.output usr/local/bin/oraraksha-start.sh && chmod +x /usr/local/bin/oraraksha-start.sh && echo '{APP_VERSION}' > /app/.oraraksha-version"
+                "COLUMNS=120 pkill -f 'uvicorn app.main:app' || true; \
+                 pkill -f 'celery.*celery_app' || true; \
+                 pkill -f '/app/frontend/.output/server/index.mjs' || true; \
+                 tar -xzf '{wsl_tar}' -C / app/backend app/frontend/.output usr/local/bin/oraraksha-start.sh && \
+                 chmod +x /usr/local/bin/oraraksha-start.sh && \
+                 echo '{APP_VERSION}' > /app/.oraraksha-version"
             );
             let mut ext = new_cmd("wsl.exe");
             ext.args(["-d", WSL_DISTRO, "-u", "root", "--", "bash", "-lc", &extract_cmd]);
@@ -1106,6 +1130,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             pick_folder,
+            save_text_file,
             check_install_preflight,
             confirm_install_root,
             set_resources_dir,

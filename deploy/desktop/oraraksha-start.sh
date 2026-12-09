@@ -74,8 +74,8 @@ if ! pgrep -f "uvicorn app.main:app" >/dev/null 2>&1; then
 fi
 
 # 3. Celery Worker
-if ! pgrep -f "celery.*app.workers.celery_app" >/dev/null 2>&1; then
-  setsid -f /app/workflow/.pixi/envs/default/bin/celery -A app.workers.celery_app:celery_app worker \
+if ! pgrep -f "celery.*app.worker.celery_app" >/dev/null 2>&1; then
+  setsid -f /app/workflow/.pixi/envs/default/bin/celery -A app.worker.celery_app:celery_app worker \
     --loglevel=INFO --concurrency=1 --prefetch-multiplier=1 \
     >"$LOG_DIR/worker.log" 2>&1 </dev/null
 fi
