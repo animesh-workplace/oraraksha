@@ -21,8 +21,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Fixed Windows WSL2 bootstrap Problems 1, 2, 3 (v0.2.2): (1) pre-Step-1 stale WSL distro self-heal (wsl --shutdown + --unregister only when ext4.vhdx is missing); (2) Pixi .install-complete marker + rm -rf .pixi/envs + COLUMNS=120 + --link-mode copy fallback; (3) SQLite WAL DB moved to WSL2 ext4...
 
 ## Notes
-- Fixed Lucide client icon bundle (63 icons bundled locally, fixed plus-circle/check-circle-2/trash-2 names), replaced empty Gosling BAM tab with native Coverage + Read Alignment Tracks view ('Tabular' / 'Tracks'), redesigned index page with FilePond dropzones and single-select workflow/retention...
-- Pinned r-ggplot2 = '>=3.5,<4.0' in workflow/pixi.toml (resolving ggplot2 3.5.2) to fix MapInsights R script crashing on unnamed labs('QV') under ggplot2 4.0.5; verified all 31/31 MapInsights PNGs generate and embed into Bamqc.html.
 - Pruned dead legacy v1 Flask PoC, multi-server deploy/scripts, unused frontend components/pages/composables, and 9 unused npm packages (gosling.js, gsap, lenis, old fonts/icons) from standalone branch; client bundle dropped from 7.49 MB to 3.14 MB.
 - New feature: feat(desktop): auto-install Podman, compose provider & uv on first run [desktop/src-tauri/src/main.rs]
 - Desktop Tauri v2 gotchas solved: (1) bundle.icon must be explicitly declared in desktop/src-tauri/tauri.conf.json for Linux AppImage linuxdeploy; (2) Windows/macOS/Linux launcher auto-installs Podman + standalone docker-compose + uv/hf CLI and mounts HOST_HOME to /host_home on Windows; (3) Linux...
@@ -31,22 +29,24 @@ Replace this placeholder with a concise description of what this project does, w
 - Windows Podman gotcha: running 'podman machine start' under Win32 CREATE_NO_WINDOW causes 'your 131072x1 screen size is bogus' and kills win-sshproxy.exe. Solution: run podman machine init/start via PowerShell Start-Process -WindowStyle Hidden (allocates a real hidden console) and check 'podman...
 - New feature: feat(desktop): switch Windows to Direct WSL2 rootfs (drop Podman, v0.2.0) [deploy/desktop/oraraksha-start.sh]
 - New feature: feat(desktop): add pre-download disk space check, drive/folder picker & off-C HF cache (v0.2.1) [deploy/desktop/oraraksha-start.sh]
+- New feature: feat(desktop): user-chosen install root + fix Windows WSL2 Problems 1-3 (v0.2.2) [backend/app/db/session.py]
+- WSL2 idle-shutdown gotcha (v0.2.3): WSL2 auto-terminates a distro ~8s after the last foreground wsl.exe exits, killing nohup background services with empty logs. Fixed by holding a persistent 'wsl.exe -d OraRaksha -- sleep infinity' Child in Tauri WslKeepAlive state (killed on RunEvent::Exit)...
 
 ## Key files
 - `desktop/src-tauri/tauri.conf.json`
 - `desktop/src-tauri/src/main.rs`
-- `desktop/package.json`
 - `desktop/src-tauri/Cargo.toml`
 - `desktop/src-tauri/Cargo.lock`
+- `desktop/package.json`
 - `desktop/ui/index.html`
+- `desktop/src-tauri/capabilities/default.json`
 - `deploy/desktop/Dockerfile.wsl`
+- `deploy/desktop/oraraksha-start.sh`
 - `backend/app/services/runner.py`
 - `workflow/rules/qc_trim.smk`
 - `deploy/standalone/compose.yml`
 - `deploy/desktop/compose.yml`
 - `.github/workflows/release-desktop.yml`
-- `desktop/src-tauri/capabilities/default.json`
-- `deploy/desktop/oraraksha-start.sh`
 - `/app/data/.tmp`
 - `infra/gatus-config.yaml`
 - `infra/nginx/portals.d/oraraksha.conf`

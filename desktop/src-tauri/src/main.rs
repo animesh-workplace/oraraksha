@@ -4,12 +4,15 @@ use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader};
+#[cfg(target_os = "windows")]
+use std::io::Write;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use tauri_plugin_dialog::DialogExt;
 
 #[cfg(target_os = "windows")]
@@ -25,7 +28,12 @@ const WSL_DISTRO: &str = "OraRaksha";
 
 #[cfg(target_os = "windows")]
 const WSL_ROOTFS_URL: &str =
-    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.2/oraraksha-wsl-rootfs.tar.gz";
+    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.3/oraraksha-wsl-rootfs.tar.gz";
+
+#[cfg(target_os = "windows")]
+const EMBEDDED_START_SCRIPT: &str = include_str!("../../../deploy/desktop/oraraksha-start.sh");
+
+struct WslKeepAlive(Mutex<Option<Child>>);
 
 const REQUIRED_RESOURCES_GB: u64 = 55;
 const REQUIRED_HEADROOM_GB: u64 = 15;
@@ -739,21 +747,58 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
         emit_step(app, 3, "done", format!("Using existing references at {}", res_dir.display()));
     }
 
-    // Step 4: Problem 3 in-place DB migration & start script patch (ext4 /app/data-local/db), then launch services
+    // Step 4: Keep a persistent WSL2 foreground session alive (prevents WSL2 8s idle shutdown killing services),
+    // sync the latest embedded oraraksha-start.sh into the distro, and launch services cleanly.
     let (web_port, api_port) = ("8088", "8089");
     emit_step(app, 4, "active", "Starting OraRaksha services inside WSL2...");
-    let patch_cmd = format!(
-        "COLUMNS=120 mkdir -p /app/data-local/db '{wsl_root}/data/backups' '{wsl_res}' && \
-         ln -sfn '{wsl_root}/data' /app/data && \
-         ln -sfn '{wsl_res}' /app/resources && \
-         if [ -s /app/data/db/standalone.db ] && [ ! -s /app/data-local/db/standalone.db ]; then cp -f /app/data/db/standalone.db /app/data-local/db/standalone.db; fi && \
-         sed -i 's#sqlite:////app/data/db/standalone.db#sqlite:////app/data-local/db/standalone.db#' /usr/local/bin/oraraksha-start.sh"
-    );
-    let mut patch = new_cmd("wsl.exe");
-    patch.args(["-d", WSL_DISTRO, "-u", "root", "--", "bash", "-lc", &patch_cmd]);
-    if let Err(e) = run_streaming(app, patch) {
-        emit_step(app, 4, "error", &e);
-        return Err(e);
+
+    if let Some(state) = app.try_state::<WslKeepAlive>() {
+        if let Ok(mut guard) = state.0.lock() {
+            let needs_spawn = match guard.as_mut() {
+                Some(child) => child.try_wait().ok().flatten().is_some(),
+                None => true,
+            };
+            if needs_spawn {
+                let child = new_cmd("wsl.exe")
+                    .args(["-d", WSL_DISTRO, "--", "sleep", "infinity"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .map_err(|e| format!("Failed to start WSL2 keep-alive session: {e}"))?;
+                *guard = Some(child);
+                emit_log(app, "Started persistent WSL2 keep-alive session.");
+            }
+        }
+    }
+
+    // Write the latest embedded oraraksha-start.sh (strips CRLF just in case) so existing distros auto-update
+    {
+        let mut writer = new_cmd("wsl.exe")
+            .args([
+                "-d",
+                WSL_DISTRO,
+                "-u",
+                "root",
+                "--",
+                "bash",
+                "-lc",
+                "cat > /usr/local/bin/oraraksha-start.sh && sed -i 's/\\r$//' /usr/local/bin/oraraksha-start.sh && chmod +x /usr/local/bin/oraraksha-start.sh",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Failed to update oraraksha-start.sh inside WSL2: {e}"))?;
+        if let Some(mut stdin) = writer.stdin.take() {
+            stdin
+                .write_all(EMBEDDED_START_SCRIPT.as_bytes())
+                .map_err(|e| format!("Failed to write oraraksha-start.sh: {e}"))?;
+        }
+        let status = writer.wait().map_err(|e| e.to_string())?;
+        if !status.success() {
+            return Err(format!("Failed to update /usr/local/bin/oraraksha-start.sh ({status})"));
+        }
     }
 
     let start_cmd = format!(
@@ -1001,7 +1046,8 @@ async fn bootstrap_oraraksha(app: AppHandle) -> Result<String, String> {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .manage(WslKeepAlive(Mutex::new(None)))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             pick_folder,
@@ -1011,6 +1057,18 @@ fn main() {
             backup_database,
             bootstrap_oraraksha
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running OraRaksha desktop");
+        .build(tauri::generate_context!())
+        .expect("error while building OraRaksha desktop");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event {
+            if let Some(state) = app_handle.try_state::<WslKeepAlive>() {
+                if let Ok(mut guard) = state.0.lock() {
+                    if let Some(mut child) = guard.take() {
+                        let _ = child.kill();
+                    }
+                }
+            }
+        }
+    });
 }
