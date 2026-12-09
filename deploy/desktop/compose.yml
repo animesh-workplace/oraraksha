@@ -69,7 +69,7 @@ services:
     command:
       - "/app/workflow/.pixi/envs/default/bin/celery"
       - "-A"
-      - "app.workers.celery_app:celery_app"
+      - "app.worker.celery_app:celery_app"
       - "worker"
       - "--loglevel=INFO"
       - "--concurrency=1"

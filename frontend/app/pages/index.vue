@@ -79,11 +79,20 @@ async function downloadTemplate() {
     const text = await apiFetch<string>("/templates/samplesheet", {
       query: { mode: analysisMode.value },
     });
+    const filename = `samplesheet_${analysisMode.value}.tsv`;
+    const tauri = (window as any).__TAURI__;
+    if (tauri?.core?.invoke) {
+      await tauri.core.invoke("save_text_file", {
+        defaultName: filename,
+        content: text,
+      });
+      return;
+    }
     const blob = new Blob([text], { type: "text/tab-separated-values;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `samplesheet_${analysisMode.value}.tsv`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
