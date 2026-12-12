@@ -56,6 +56,9 @@ export API_PREFIX="/api"
 export COOKIE_PATH="/"
 export COOKIE_SECURE="false"
 export AUTH_DISABLED="true"
+# Desktop licensing: analyses are gated by the access-key lease written by the app (see license_gate.py)
+export LICENSE_ENFORCE="${LICENSE_ENFORCE:-true}"
+export LICENSE_FILE="/app/data/.tmp/license.json"
 export RUNNER_MODE="celery"
 export REDIS_URL="redis://127.0.0.1:6379/0"
 # Keep SQLite WAL database on WSL2 ext4 (/app/data-local/db); 9P (/mnt/*) does not support WAL -shm mmap

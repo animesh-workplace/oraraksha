@@ -15,13 +15,16 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use tauri_plugin_dialog::DialogExt;
 
+mod licensing;
+
+#[allow(dead_code)]
+const HF_BUCKET: &str = "hf://buckets/anime-sssh/oraraksha";
+
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-const HF_BUCKET: &str = "hf://buckets/anime-sssh/oraraksha";
 
 #[cfg(target_os = "windows")]
 const WSL_DISTRO: &str = "OraRaksha";
@@ -29,9 +32,9 @@ const WSL_DISTRO: &str = "OraRaksha";
 #[cfg(target_os = "windows")]
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Rootfs tarball bundled inside the installer (Tauri resource) — no network download.
 #[cfg(target_os = "windows")]
-const WSL_ROOTFS_URL: &str =
-    "https://github.com/animesh-workplace/oraraksha/releases/download/v0.2.9/oraraksha-wsl-rootfs.tar.gz";
+const BUNDLED_ROOTFS: &str = "oraraksha-wsl-rootfs.tar.gz";
 
 #[cfg(target_os = "windows")]
 const EMBEDDED_START_SCRIPT: &str = include_str!("../../../deploy/desktop/oraraksha-start.sh");
@@ -524,8 +527,8 @@ fn check_install_preflight(app: AppHandle) -> Result<InstallPreflight, String> {
 
     let resources_present = res_path.join("hg38/GRCh38.p14.genome.fa").exists();
     let resources_free_gb = free_gb_for_path(&res_path);
-    let needs_resources_picker =
-        !needs_install_root && !broken_install && !resources_present && resources_free_gb < REQUIRED_RESOURCES_GB;
+    // References are mounted from the RustFS bucket now; no separate resources drive is needed.
+    let needs_resources_picker = false;
 
     Ok(InstallPreflight {
         install_root,
@@ -650,18 +653,132 @@ fn wsl_has_distro(name: &str) -> bool {
     clean.lines().any(|ln| ln.trim().eq_ignore_ascii_case(name))
 }
 
+/// Resolve the rootfs tarball bundled in the installer (strip the `\\?\` verbatim prefix for wsl.exe).
+#[cfg(target_os = "windows")]
+fn bundled_rootfs_path(app: &AppHandle) -> Result<PathBuf, String> {
+    use tauri::path::BaseDirectory;
+    let p = app
+        .path()
+        .resolve(BUNDLED_ROOTFS, BaseDirectory::Resource)
+        .map_err(|e| format!("Cannot locate bundled runtime: {e}"))?;
+    let cleaned = PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\").to_string());
+    if !cleaned.is_file() {
+        return Err(format!("Bundled runtime missing at {} — reinstall OraRaksha.", cleaned.display()));
+    }
+    Ok(cleaned)
+}
+
+/// Run a root bash script inside the distro, feeding `input` on stdin.
+#[cfg(target_os = "windows")]
+fn wsl_root_script(script: &str, input: &str) -> Result<(), String> {
+    let mut child = new_cmd("wsl.exe")
+        .args(["-d", WSL_DISTRO, "-u", "root", "--", "bash", "-lc", script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("wsl.exe failed to start: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(input.as_bytes());
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} {}",
+            String::from_utf8_lossy(&out.stdout).trim(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn push_credentials(creds: &license_core::mount::BucketCredentials) -> Result<(), String> {
+    wsl_root_script(&licensing::cred_install_script(), &license_core::mount::credential_process_json(creds))
+}
+
+#[cfg(target_os = "windows")]
+fn mount_references(app: &AppHandle, _root: &Path, lic: &licensing::Ensured) -> Result<(), String> {
+    match &lic.credentials {
+        Some(c) => push_credentials(c)?,
+        None => emit_log(app, "Offline: using previously issued bucket credentials if still valid."),
+    }
+    match wsl_root_script(&licensing::mount_script(), "") {
+        Ok(()) => Ok(()),
+        // Offline with a valid lease: let the user open existing results; analyses need the mount.
+        Err(e) if lic.offline => {
+            emit_log(app, format!("Reference data not mounted while offline: {e}"));
+            Ok(())
+        }
+        Err(e) => Err(format!("Could not mount reference data: {e}")),
+    }
+}
+
+/// Renew lease + bucket credentials in the background (half-way through the lease/credential life).
+#[cfg(target_os = "windows")]
+fn spawn_license_refresh(app: AppHandle, root: PathBuf) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    thread::spawn(move || loop {
+        thread::sleep(Duration::from_secs(20 * 60));
+        match licensing::ensure() {
+            Ok(l) => {
+                if let Some(c) = &l.credentials {
+                    if let Err(e) = push_credentials(c) {
+                        emit_log(&app, format!("Credential refresh failed: {e}"));
+                    }
+                }
+                let _ = licensing::write_backend_lease(&root, &l.stored);
+                let _ = app.emit("license-status", licensing::status());
+            }
+            Err(e) if e.starts_with("LICENSE_DENIED") => {
+                // Revoked/expired: detach the bucket; running analyses finish from cache or fail,
+                // new ones are blocked by the backend gate.
+                emit_log(&app, format!("License no longer valid: {e}. Detaching reference data."));
+                let _ = wsl_root_script(&licensing::unmount_script(), "");
+                let _ = app.emit("license-status", licensing::status());
+            }
+            Err(e) => emit_log(&app, format!("License refresh skipped: {e}")),
+        }
+    });
+}
+
+#[tauri::command]
+fn license_status() -> licensing::LicenseStatus {
+    licensing::status()
+}
+
+#[tauri::command]
+async fn activate_license(key: String) -> Result<licensing::LicenseStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || licensing::activate(&key).map(|_| licensing::status()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[cfg(target_os = "windows")]
 fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
     let root = oraraksha_home(app)?;
     ensure_install_subdirs(&root)?;
     let wsl_dir = root.join("wsl");
     let distro_dir = wsl_dir.join("distro");
-    let rootfs_tar = wsl_dir.join("oraraksha-wsl-rootfs.tar.gz");
-    let (res_dir, _) = resolve_resources_dir(app, &root);
-    fs::create_dir_all(&res_dir)
-        .map_err(|e| format!("Cannot create resources folder '{}': {e}", res_dir.display()))?;
+    // Access key gate: nothing else happens without a valid license.
+    emit_log(app, "Checking access key...");
+    let lic = match licensing::ensure() {
+        Ok(l) => l,
+        Err(e) => {
+            emit_step(app, 1, "error", &e);
+            return Err(e);
+        }
+    };
+    if let Err(e) = licensing::write_backend_lease(&root, &lic.stored) {
+        emit_log(app, format!("Warning: could not write license for backend: {e}"));
+    }
     let wsl_root = win_to_wsl_path(&root);
-    let wsl_res = win_to_wsl_path(&res_dir);
+    let wsl_res = licensing::MOUNT_POINT.to_string();
 
     // Problem 1: Detect & self-heal stale WSL registration BEFORE `wsl --status`
     // Never unregister if ext4.vhdx still exists on disk!
@@ -720,25 +837,14 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
 
     // Step 2: Import OraRaksha Linux rootfs into chosen install_root\wsl\distro + Pixi install
     if !wsl_has_distro(WSL_DISTRO) {
-        emit_step(
-            app,
-            2,
-            "active",
-            format!("Downloading OraRaksha Linux runtime to {}...", wsl_dir.display()),
-        );
-        let mut dl = new_cmd("curl.exe");
-        dl.args([
-            "-fL",
-            "-C",
-            "-",
-            "-o",
-            rootfs_tar.to_str().unwrap_or("oraraksha-wsl-rootfs.tar.gz"),
-            WSL_ROOTFS_URL,
-        ]);
-        if let Err(e) = run_streaming(app, dl) {
-            emit_step(app, 2, "error", &e);
-            return Err(e);
-        }
+        emit_step(app, 2, "active", "Locating bundled OraRaksha Linux runtime...");
+        let rootfs_tar = match bundled_rootfs_path(app) {
+            Ok(p) => p,
+            Err(e) => {
+                emit_step(app, 2, "error", &e);
+                return Err(e);
+            }
+        };
 
         emit_step(
             app,
@@ -759,7 +865,6 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
             emit_step(app, 2, "error", &e);
             return Err(e);
         }
-        let _ = fs::remove_file(&rootfs_tar);
         let mark = format!("echo '{APP_VERSION}' > /app/.oraraksha-version");
         let _ = new_cmd("wsl.exe")
             .args(["-d", WSL_DISTRO, "-u", "root", "--", "bash", "-lc", &mark])
@@ -787,19 +892,13 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
                 "active",
                 format!("Updating OraRaksha app code to v{APP_VERSION} inside WSL2..."),
             );
-            let mut dl = new_cmd("curl.exe");
-            dl.args([
-                "-fL",
-                "-C",
-                "-",
-                "-o",
-                rootfs_tar.to_str().unwrap_or("oraraksha-wsl-rootfs.tar.gz"),
-                WSL_ROOTFS_URL,
-            ]);
-            if let Err(e) = run_streaming(app, dl) {
-                emit_step(app, 2, "error", &e);
-                return Err(e);
-            }
+            let rootfs_tar = match bundled_rootfs_path(app) {
+                Ok(p) => p,
+                Err(e) => {
+                    emit_step(app, 2, "error", &e);
+                    return Err(e);
+                }
+            };
             let wsl_tar = win_to_wsl_path(&rootfs_tar);
             // Bracketed first chars prevent pkill -f from matching its own bash -lc argv; -9 ensures uvicorn/WS don't linger in graceful shutdown
             let extract_cmd = format!(
@@ -817,7 +916,6 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
                 emit_step(app, 2, "error", &e);
                 return Err(e);
             }
-            let _ = fs::remove_file(&rootfs_tar);
         }
     }
 
@@ -875,28 +973,14 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
         let _ = save_config(app, &cfg);
     }
 
-    // Step 3: Sync public Hugging Face bucket using pre-installed `hf` inside WSL2
-    let ref_fa = res_dir.join("hg38/GRCh38.p14.genome.fa");
-    if !ref_fa.exists() {
-        emit_step(
-            app,
-            3,
-            "active",
-            format!("Downloading hg38 + ANNOVAR to {} (one-time)...", res_dir.display()),
-        );
-        let sync_shell = format!(
-            "COLUMNS=120 mkdir -p '{wsl_res}/.hf_cache' && COLUMNS=120 HF_HOME='{wsl_res}/.hf_cache' HF_XET_CACHE='{wsl_res}/.hf_cache/xet' hf buckets sync '{HF_BUCKET}' '{wsl_res}' && rm -rf '{wsl_res}/.hf_cache'"
-        );
-        let mut sync = new_cmd("wsl.exe");
-        sync.args(["-d", WSL_DISTRO, "--", "bash", "-lc", &sync_shell]);
-        if let Err(e) = run_streaming(app, sync) {
-            emit_step(app, 3, "error", &e);
-            return Err(e);
-        }
-        emit_step(app, 3, "done", format!("Reference genomes synced to {}", res_dir.display()));
-    } else {
-        emit_step(app, 3, "done", format!("Using existing references at {}", res_dir.display()));
+    // Step 3: reference data = RustFS bucket mounted read-only INSIDE the distro (never a Windows drive).
+    emit_step(app, 3, "active", "Verifying access key and mounting reference data...");
+    if let Err(e) = mount_references(app, &root, &lic) {
+        emit_step(app, 3, "error", &e);
+        return Err(e);
     }
+    emit_step(app, 3, "done", "Reference data mounted (read-only)");
+    spawn_license_refresh(app.clone(), root.clone());
 
     // Step 4: Keep a persistent WSL2 foreground session alive (prevents WSL2 8s idle shutdown killing services),
     // sync the latest embedded oraraksha-start.sh into the distro, and launch services cleanly.
@@ -1209,10 +1293,95 @@ async fn bootstrap_oraraksha(app: AppHandle) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Machine-readable status for automation (`oraraksha-desktop --status-file <path>`).
+/// Works without a GUI, so CI can poll it after a silent install.
+fn status_json() -> serde_json::Value {
+    let cfg: DesktopConfig = fs::read_to_string(licensing::config_dir().join("config.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    let web_port = port_from_env("STANDALONE_PORT", 8003);
+    let services_up = TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], web_port)),
+        Duration::from_secs(2),
+    )
+    .is_ok();
+    #[cfg(target_os = "windows")]
+    let (distro, mounted) = (
+        wsl_has_distro(WSL_DISTRO),
+        new_cmd("wsl.exe")
+            .args(["-d", WSL_DISTRO, "--", "mountpoint", "-q", licensing::MOUNT_POINT])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false),
+    );
+    #[cfg(not(target_os = "windows"))]
+    let (distro, mounted) = (false, false);
+    let res = fs::read_to_string(licensing::config_dir().join("headless-result.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+    serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "env": format!("{:?}", licensing::env()).to_lowercase(),
+        "install_root": cfg.install_root,
+        "install_completed": cfg.install_completed,
+        "license": licensing::status(),
+        "wsl_distro_present": distro,
+        "bucket_mounted": mounted,
+        "services_up": services_up,
+        "last_bootstrap": res,
+    })
+}
+
+/// `--headless`: no clicking. Install root from ORARAKSHA_INSTALL_ROOT, key from
+/// ORARAKSHA_ACCESS_KEY (only needed on first run). Result goes to headless-result.json.
+fn run_headless(app: AppHandle) {
+    thread::spawn(move || {
+        let outcome: Result<String, String> = (|| {
+            let root = env::var("ORARAKSHA_INSTALL_ROOT")
+                .map_err(|_| "ORARAKSHA_INSTALL_ROOT is required for --headless".to_string())?;
+            confirm_install_root(app.clone(), root, Some(false))?;
+            #[cfg(target_os = "windows")]
+            {
+                bootstrap_windows_wsl(&app)
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                bootstrap_unix_containers(&app)
+            }
+        })();
+        let body = match &outcome {
+            Ok(url) => serde_json::json!({"ok": true, "url": url}),
+            Err(e) => serde_json::json!({"ok": false, "error": e}),
+        };
+        let _ = fs::create_dir_all(licensing::config_dir());
+        let _ = fs::write(licensing::config_dir().join("headless-result.json"), body.to_string());
+    });
+}
+
 fn main() {
+    let args: Vec<String> = env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--status-file") {
+        if let Some(path) = args.get(i + 1) {
+            let _ = fs::write(path, status_json().to_string());
+            return;
+        }
+    }
+    let headless = args.iter().any(|a| a == "--headless");
+    let _ = fs::remove_file(licensing::config_dir().join("headless-result.json"));
+
     let app = tauri::Builder::default()
         .manage(WslKeepAlive(Mutex::new(None)))
         .plugin(tauri_plugin_dialog::init())
+        .setup(move |app| {
+            if headless {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+                run_headless(app.handle().clone());
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             pick_folder,
             open_file_location,
@@ -1221,7 +1390,9 @@ fn main() {
             confirm_install_root,
             set_resources_dir,
             backup_database,
-            bootstrap_oraraksha
+            bootstrap_oraraksha,
+            license_status,
+            activate_license
         ])
         .build(tauri::generate_context!())
         .expect("error while building OraRaksha desktop");

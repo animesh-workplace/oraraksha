@@ -189,6 +189,14 @@
     <div class="bar-wrap"><div id="bar" class="bar-fill"></div></div>
 
     <!-- Step 0: Install Location / Repair / Custom Resources Picker -->
+    <div id="key-panel" class="panel warn" style="display:none">
+      <div class="panel-title">Enter your OraRaksha access key</div>
+      <div id="key-desc" class="panel-desc">An access key is required to install and run OraRaksha. It is verified once with the NIBMG server.</div>
+      <div class="path-row">
+        <input id="key-input" class="path-input" type="text" placeholder="ORK-XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" spellcheck="false" />
+        <button id="key-confirm" class="btn-primary" type="button">Activate &amp; Continue</button>
+      </div>
+    </div>
     <div id="picker-panel" class="panel">
       <div id="picker-title" class="panel-title">Choose Install Location</div>
       <div id="picker-desc" class="panel-desc"></div>
@@ -245,7 +253,7 @@
       <div class="link-group">
         <button id="toggle-logs" class="toggle-logs" type="button">Show technical logs</button>
         <button id="change-install" class="toggle-logs" type="button">Change install folder</button>
-        <button id="change-res" class="toggle-logs" type="button">Custom resources folder</button>
+        <button id="change-res" class="toggle-logs" type="button" style="display:none">Custom resources folder</button>
         <button id="backup-db" class="toggle-logs" type="button">Backup database</button>
       </div>
       <button id="retry" class="retry" type="button">Retry Setup</button>
@@ -346,7 +354,7 @@
         pickerTitle.textContent = 'Change OraRaksha Install Location';
         pickerDesc.textContent = `Current install folder: ${info.install_root || '(not set)'}. Pick a new local fixed drive with ≥ ${info.required_total_gb} GB free.`;
         pickerNote.style.display = 'block';
-        pickerNote.textContent = 'Note: Changing the install folder requires re-downloading the Linux runtime (~124 MB) and re-importing the WSL2 environment. Use "Backup database" first to save a copy to <install_root>\\data\\backups\\; existing resources/ and data/ on the old drive remain intact.';
+        pickerNote.textContent = 'Note: Changing the install folder requires re-importing the WSL2 environment. Use "Backup database" first to save a copy to <install_root>\\data\\backups\\; existing resources/ and data/ on the old drive remain intact.';
         pickerInput.value = info.install_root || info.suggested_root;
         pickerConfirm.textContent = 'Move & Re-import';
       } else {
@@ -444,6 +452,38 @@
       }
     });
 
+
+    const keyPanel = document.getElementById('key-panel');
+    const keyInput = document.getElementById('key-input');
+    const keyConfirm = document.getElementById('key-confirm');
+    const keyDesc = document.getElementById('key-desc');
+    function licenseMessage(e) {
+      const m = String(e);
+      const parts = m.split(':');
+      return parts.length > 2 ? parts.slice(2).join(':') : (parts.length > 1 ? parts.slice(1).join(':') : m);
+    }
+    function isLicenseError(e) { return /^(LICENSE_REQUIRED|LICENSE_DENIED)/.test(String(e)); }
+    function openKeyPanel(msg) {
+      headline.textContent = 'Access key required';
+      keyDesc.textContent = msg || 'An access key is required to install and run OraRaksha.';
+      keyPanel.style.display = 'block';
+      keyInput.focus();
+    }
+    keyConfirm.addEventListener('click', async () => {
+      errBox.style.display = 'none';
+      keyConfirm.disabled = true;
+      try {
+        await window.__TAURI__.core.invoke('activate_license', { key: keyInput.value });
+        keyPanel.style.display = 'none';
+        keyInput.value = '';
+        await launch();
+      } catch (e) {
+        keyDesc.textContent = licenseMessage(e);
+      } finally {
+        keyConfirm.disabled = false;
+      }
+    });
+
     async function launch() {
       errBox.style.display = 'none';
       retryBtn.style.display = 'none';
@@ -454,6 +494,7 @@
         const url = await window.__TAURI__.core.invoke('bootstrap_oraraksha');
         window.location.replace(url);
       } catch (e) {
+        if (isLicenseError(e)) { openKeyPanel(licenseMessage(e)); return; }
         headline.textContent = 'Setup paused — see details below';
         showError(e);
         retryBtn.style.display = 'inline-block';
