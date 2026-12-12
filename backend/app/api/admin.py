@@ -5,8 +5,9 @@ import os
 import shutil
 
 from datetime import datetime, timedelta, timezone
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse
 from sqlalchemy import select
@@ -111,6 +112,17 @@ def get_project_log(
 
 
 # ---------------- Access keys (desktop licensing) ----------------
+def _require_key_admin(principal: AdminUserDep) -> AdminUserDep:
+    """Key administration needs a real admin session. With AUTH_DISABLED (standalone) everyone is an
+    admin, so these endpoints are refused there; use `python -m app.cli key ...` instead."""
+    if settings.auth_disabled:
+        raise HTTPException(status_code=403, detail="Key administration is disabled when authentication is disabled. Use the CLI.")
+    return principal
+
+
+KeyAdminDep = Annotated[AdminUserDep, Depends(_require_key_admin)]
+
+
 class KeyCreateIn(BaseModel):
     label: str = Field(default="", max_length=200)
     days: int | None = Field(default=None, ge=1, le=3650)
@@ -145,13 +157,13 @@ def _get_key(db, kid: int) -> AccessKey:
 
 
 @router.get("/keys")
-def list_keys(admin: AdminUserDep, db: DbDep) -> list[dict[str, object]]:
+def list_keys(admin: KeyAdminDep, db: DbDep) -> list[dict[str, object]]:
     keys = db.execute(select(AccessKey).order_by(AccessKey.created_at.desc())).scalars().all()
     return [_key_dict(k) for k in keys]
 
 
 @router.post("/keys", status_code=201)
-def create_key(body: KeyCreateIn, admin: AdminUserDep, db: DbDep) -> dict[str, object]:
+def create_key(body: KeyCreateIn, admin: KeyAdminDep, db: DbDep) -> dict[str, object]:
     raw = lic.generate_key()
     k = AccessKey(
         key_hash=lic.hash_key(raw),
@@ -167,7 +179,7 @@ def create_key(body: KeyCreateIn, admin: AdminUserDep, db: DbDep) -> dict[str, o
 
 
 @router.post("/keys/{kid}/revoke")
-def revoke_key(kid: int, admin: AdminUserDep, db: DbDep) -> dict[str, object]:
+def revoke_key(kid: int, admin: KeyAdminDep, db: DbDep) -> dict[str, object]:
     k = _get_key(db, kid)
     k.status = "revoked"
     db.commit()
@@ -175,7 +187,7 @@ def revoke_key(kid: int, admin: AdminUserDep, db: DbDep) -> dict[str, object]:
 
 
 @router.post("/keys/{kid}/extend")
-def extend_key(kid: int, body: KeyExtendIn, admin: AdminUserDep, db: DbDep) -> dict[str, object]:
+def extend_key(kid: int, body: KeyExtendIn, admin: KeyAdminDep, db: DbDep) -> dict[str, object]:
     k = _get_key(db, kid)
     if body.add_days:
         base = lic.as_utc(k.expires_at) if k.expires_at else lic.now()
@@ -188,7 +200,7 @@ def extend_key(kid: int, body: KeyExtendIn, admin: AdminUserDep, db: DbDep) -> d
 
 
 @router.post("/keys/{kid}/reset-activations")
-def reset_activations(kid: int, admin: AdminUserDep, db: DbDep) -> dict[str, object]:
+def reset_activations(kid: int, admin: KeyAdminDep, db: DbDep) -> dict[str, object]:
     k = _get_key(db, kid)
     for a in list(k.activations):
         db.delete(a)
@@ -198,7 +210,7 @@ def reset_activations(kid: int, admin: AdminUserDep, db: DbDep) -> dict[str, obj
 
 
 @router.get("/keys/{kid}/usage")
-def key_usage(kid: int, admin: AdminUserDep, db: DbDep) -> dict[str, object]:
+def key_usage(kid: int, admin: KeyAdminDep, db: DbDep) -> dict[str, object]:
     k = _get_key(db, kid)
     cons = db.execute(
         select(AnalysisConsumption).where(AnalysisConsumption.key_id == kid).order_by(AnalysisConsumption.consumed_at.desc())

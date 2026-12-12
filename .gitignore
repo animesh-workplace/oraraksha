@@ -46,3 +46,4 @@ oraraksha-wsl-rootfs.tar.gz
 # Build/venv artifacts
 desktop/license-core/target/
 backend/.venv/
+.env.license
