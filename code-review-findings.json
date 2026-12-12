@@ -1,0 +1,65 @@
+[
+  {
+    "file": ".env.example",
+    "line": 4,
+    "summary": "Port standardization mismatch: .env.example uses STANDALONE_PORT=8003/STANDALONE_API_PORT=8004 but deploy/desktop/compose.yml defaults to 8088/8089 and desktop/src-tauri/src/main.rs hardcodes 8088/8089",
+    "failure_scenario": "User runs Tauri desktop app (launches WSL2 on 8088/8089) then tries standalone Docker Compose (expects 8003/8004) — port conflict or connection refused depending on which starts first. No single source of truth for default ports across deployment modes.",
+    "severity": "important"
+  },
+  {
+    "file": "deploy/desktop/oraraksha-start.sh",
+    "line": 82,
+    "summary": "Health check changed from pgrep to curl with aggressive pkill -9 on failure; SIGKILL prevents graceful shutdown of uvicorn/Nuxt (DB connections, in-flight requests)",
+    "failure_scenario": "API health endpoint temporarily slow (GC pause, DB lock, 500ms+ response). curl times out, pkill -9 terminates uvicorn mid-request. Client requests fail with connection reset. Worker processes lose DB connections without cleanup.",
+    "severity": "important"
+  },
+  {
+    "file": "desktop/src-tauri/src/main.rs",
+    "line": 892,
+    "summary": "Tauri bootstrap hardcodes ports 8088/8089 (with fallback 18088/18089) instead of reading STANDALONE_PORT/STANDALONE_API_PORT from environment or config",
+    "failure_scenario": "User sets STANDALONE_PORT=8003 in .env or compose override. Tauri launches WSL2 services on 8088 anyway, then waits for connection on 8088. Services actually listen on 8003. Tauri times out after 90s with 'Timed out waiting for http://127.0.0.1:8088'.",
+    "severity": "important"
+  },
+  {
+    "file": "deploy/desktop/oraraksha-start.sh",
+    "line": 89,
+    "summary": "Celery worker still uses pgrep-only health check while API/Web upgraded to curl; no health endpoint exists for Celery",
+    "failure_scenario": "Celery process exists but is stuck (Redis connection lost, task deadlock, broker unreachable). pgrep returns success, no restart triggered. Analysis jobs queue indefinitely with no visible error until user checks worker.log.",
+    "severity": "pre_existing"
+  },
+  {
+    "file": "desktop/src-tauri/gen/schemas/capabilities.json",
+    "line": 1,
+    "summary": "capabilities.json was empty object {} — would deny all Tauri v2 capabilities at runtime",
+    "failure_scenario": "App attempts to use dialog.open(), app.emit(), or core APIs. Tauri denies with 'permission denied' because default capability had no permissions. Fixed by generating valid capability with core:default, core:event:default, dialog:default.",
+    "severity": "pre_existing"
+  },
+  {
+    "file": "install-standalone.sh",
+    "line": 14,
+    "summary": "install-standalone.sh defaults STANDALONE_PORT=8088/STANDALONE_API_PORT=8089 inconsistent with .env.example (8003/8004) and deploy/standalone/compose.yml (8003/8004)",
+    "failure_scenario": "User runs ./install-standalone.sh — services start on 8088/8089. Later runs 'docker compose -f deploy/standalone/compose.yml up' — tries to bind 8003/8004 (free) or fails if ports conflict. Documentation shows 8003/8004 but install script uses 8088/8089.",
+    "severity": "pre_existing"
+  },
+  {
+    "file": "CLAUDE.md",
+    "line": 1,
+    "summary": "Root CLAUDE.md documents oraraksha-api=8088, oraraksha=8089 in port series; oraraksha CLAUDE.md documents port 8004. Both outdated vs .env.example (8003/8004)",
+    "failure_scenario": "Developer reads CLAUDE.md, configures firewall/ports for 8088/8089 or 8004. Actual services use 8003/8004. Port conflicts with other portals (dbgenvoc=8000, fibroscape=8001, insacog-datahub=8002) if they follow documented series.",
+    "severity": "pre_existing"
+  },
+  {
+    "file": "deploy/standalone/compose.yml",
+    "line": 140,
+    "summary": "NUXT_PUBLIC_WS_ORIGIN references STANDALONE_API_PORT (8004) but variable name suggests web port; WebSocket actually served by API container on internal port 8000",
+    "failure_scenario": "Developer debugging WS connection sees NUXT_PUBLIC_WS_ORIGIN=ws://127.0.0.1:8004, assumes WebSocket server on port 8004. Actually API container handles WS on internal :8000, exposed via compose port mapping. Confusing but functionally correct.",
+    "severity": "nit"
+  },
+  {
+    "file": "deploy/desktop/oraraksha-start.sh",
+    "line": 96,
+    "summary": "Nuxt web health check uses curl to root path '/' which may return 200 even if app not fully initialized (loading shell, missing API)",
+    "failure_scenario": "Nuxt server starts, serves index.html (200 OK) but Nitro routes/API proxies not ready. curl succeeds, Tauri proceeds to open browser. User sees blank app or 'API connection failed' errors. Health check should verify a real API-dependent endpoint.",
+    "severity": "nit"
+  }
+]

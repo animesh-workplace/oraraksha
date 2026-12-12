@@ -115,10 +115,10 @@ function connectStream() {
   const config = useRuntimeConfig()
   const base = useApiBase()
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  // Behind parent Nginx (/oraraksha/api), connect WS over same host; on direct :8088, connect to API port
+  // Behind parent Nginx (/oraraksha/api), connect WS over same host; on direct :8003, connect to API port
   const wsUrl = base.startsWith('/oraraksha')
     ? `${proto}//${window.location.host}${base}/projects/${projectId.value}/ws`
-    : `${String(config.public.wsOrigin || 'ws://127.0.0.1:8089').replace(/\/+$/, '')}/api/projects/${projectId.value}/ws`
+    : `${String(config.public.wsOrigin || 'ws://127.0.0.1:8004').replace(/\/+$/, '')}/api/projects/${projectId.value}/ws`
   const socket = new WebSocket(wsUrl)
   ws = socket
 

@@ -59,7 +59,7 @@ services:
       - "../../resources:/app/resources:ro"
       - "${HOST_HOME}:${HOST_HOME}:ro"
     ports:
-      - "127.0.0.1:${STANDALONE_API_PORT:-8089}:8000"
+      - "127.0.0.1:${STANDALONE_API_PORT:-8004}:8000"
     networks:
       - oraraksha-standalone-net
     depends_on:
@@ -137,11 +137,12 @@ services:
     environment:
       NUXT_APP_BASE_URL: "${PORTAL_BASE_PATH:-/oraraksha}/"
       NUXT_PUBLIC_API_BASE: "${PORTAL_BASE_PATH:-/oraraksha}/api"
-      NUXT_PUBLIC_WS_ORIGIN: "ws://127.0.0.1:${STANDALONE_API_PORT:-8089}"
+      # NUXT_PUBLIC_WS_ORIGIN points to the API port (STANDALONE_API_PORT) for WebSocket connections to the FastAPI backend
+      NUXT_PUBLIC_WS_ORIGIN: "ws://127.0.0.1:${STANDALONE_API_PORT:-8004}"
       NUXT_PUBLIC_STANDALONE_MODE: "true"
       API_INTERNAL_ORIGIN: "http://api:8000"
     ports:
-      - "127.0.0.1:${STANDALONE_PORT:-8088}:3000"
+      - "127.0.0.1:${STANDALONE_PORT:-8003}:3000"
     networks:
       - oraraksha-standalone-net
     depends_on:

@@ -3,7 +3,19 @@ export function useApiBase(): string {
   if (import.meta.client && config.public.desktopMode) {
     const custom = localStorage.getItem('oraraksha_api_base')
     if (custom && custom.trim()) {
-      return custom.trim().replace(/\/+$/, '')
+      const trimmed = custom.trim().replace(/\/+$/, '')
+      // Only accept loopback origins (127.0.0.1 or localhost) on expected standalone ports.
+      // Drop stale keys pointing at dead/foreign origins to prevent fetch failures.
+      try {
+        const url = new URL(trimmed)
+        if ((url.hostname === '127.0.0.1' || url.hostname === 'localhost')
+          && (url.port === '8003' || url.port === '8004' || url.port === '18003' || url.port === '18004')) {
+          return trimmed
+        }
+      } catch {
+        // invalid URL, drop it
+      }
+      localStorage.removeItem('oraraksha_api_base')
     }
   }
   return String(config.public.apiBase || '/api').replace(/\/+$/, '')
