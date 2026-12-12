@@ -48,7 +48,7 @@ impl From<&LicenseState> for StoredLicense {
     }
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Clone, Debug)]
 pub struct LicenseStatus {
     /// "none" | "valid" | "offline" | "exhausted" | "invalid"
     pub state: String,
