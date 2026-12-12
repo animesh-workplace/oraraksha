@@ -4,13 +4,17 @@ from __future__ import annotations
 import os
 import shutil
 
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, HTTPException, Query, Response
+from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 
 from app.auth.deps import AdminUserDep, DbDep
 from app.config import settings
-from app.db.models import Project, User
+from app.db.models import AccessKey, Activation, AnalysisConsumption, Project, User
+from app.services import license as lic
 from app.services.storage import BUSY_STATES, sanitize_filename
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -104,3 +108,106 @@ def get_project_log(
             fh.seek(size - 2 * 1024 * 1024)
         data = fh.read()
     return Response(content=data, media_type="text/plain; charset=utf-8")
+
+
+# ---------------- Access keys (desktop licensing) ----------------
+class KeyCreateIn(BaseModel):
+    label: str = Field(default="", max_length=200)
+    days: int | None = Field(default=None, ge=1, le=3650)
+    max_analyses: int | None = Field(default=None, ge=1)
+    max_activations: int = Field(default=1, ge=1, le=100)
+
+
+class KeyExtendIn(BaseModel):
+    add_days: int | None = Field(default=None, ge=1, le=3650)
+    add_analyses: int | None = Field(default=None, ge=1)
+
+
+def _key_dict(k: AccessKey) -> dict[str, object]:
+    return {
+        "id": k.id,
+        "label": k.label,
+        "status": k.status,
+        "expires_at": lic.as_utc(k.expires_at).isoformat() if k.expires_at else None,
+        "max_analyses": k.max_analyses,
+        "used_analyses": k.used_analyses,
+        "max_activations": k.max_activations,
+        "activations": len(k.activations),
+        "created_at": lic.as_utc(k.created_at).isoformat(),
+    }
+
+
+def _get_key(db, kid: int) -> AccessKey:
+    k = db.get(AccessKey, kid)
+    if k is None:
+        raise HTTPException(status_code=404, detail="Key not found")
+    return k
+
+
+@router.get("/keys")
+def list_keys(admin: AdminUserDep, db: DbDep) -> list[dict[str, object]]:
+    keys = db.execute(select(AccessKey).order_by(AccessKey.created_at.desc())).scalars().all()
+    return [_key_dict(k) for k in keys]
+
+
+@router.post("/keys", status_code=201)
+def create_key(body: KeyCreateIn, admin: AdminUserDep, db: DbDep) -> dict[str, object]:
+    raw = lic.generate_key()
+    k = AccessKey(
+        key_hash=lic.hash_key(raw),
+        label=body.label,
+        expires_at=(lic.now() + timedelta(days=body.days)) if body.days else None,
+        max_analyses=body.max_analyses,
+        max_activations=body.max_activations,
+    )
+    db.add(k)
+    db.commit()
+    db.refresh(k)
+    return {**_key_dict(k), "key": raw}  # plaintext shown exactly once
+
+
+@router.post("/keys/{kid}/revoke")
+def revoke_key(kid: int, admin: AdminUserDep, db: DbDep) -> dict[str, object]:
+    k = _get_key(db, kid)
+    k.status = "revoked"
+    db.commit()
+    return _key_dict(k)
+
+
+@router.post("/keys/{kid}/extend")
+def extend_key(kid: int, body: KeyExtendIn, admin: AdminUserDep, db: DbDep) -> dict[str, object]:
+    k = _get_key(db, kid)
+    if body.add_days:
+        base = lic.as_utc(k.expires_at) if k.expires_at else lic.now()
+        base = max(base, lic.now())
+        k.expires_at = base + timedelta(days=body.add_days)
+    if body.add_analyses and k.max_analyses is not None:
+        k.max_analyses += body.add_analyses
+    db.commit()
+    return _key_dict(k)
+
+
+@router.post("/keys/{kid}/reset-activations")
+def reset_activations(kid: int, admin: AdminUserDep, db: DbDep) -> dict[str, object]:
+    k = _get_key(db, kid)
+    for a in list(k.activations):
+        db.delete(a)
+    db.commit()
+    db.refresh(k)
+    return _key_dict(k)
+
+
+@router.get("/keys/{kid}/usage")
+def key_usage(kid: int, admin: AdminUserDep, db: DbDep) -> dict[str, object]:
+    k = _get_key(db, kid)
+    cons = db.execute(
+        select(AnalysisConsumption).where(AnalysisConsumption.key_id == kid).order_by(AnalysisConsumption.consumed_at.desc())
+    ).scalars().all()
+    return {
+        **_key_dict(k),
+        "machines": [
+            {"fingerprint": a.machine_fingerprint[:12] + "…", "first_seen": lic.as_utc(a.first_seen).isoformat(), "last_seen": lic.as_utc(a.last_seen).isoformat()}
+            for a in k.activations
+        ],
+        "consumptions": [{"project_ref": c.project_ref, "consumed_at": lic.as_utc(c.consumed_at).isoformat()} for c in cons],
+    }

@@ -41,3 +41,8 @@ __pycache__/
 .projectmem/watch.pid
 .projectmem/watch.log
 .projectmem/structure.json
+oraraksha-wsl-rootfs.tar.gz
+
+# Build/venv artifacts
+desktop/license-core/target/
+backend/.venv/
