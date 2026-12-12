@@ -52,7 +52,7 @@ jobs:
           push: true
           build-args: |
             NUXT_APP_BASE_URL=/
-            NUXT_PUBLIC_API_BASE=http://127.0.0.1:8089/api
+            NUXT_PUBLIC_API_BASE=http://127.0.0.1:8004/api
           tags: |
             ghcr.io/animesh-workplace/oraraksha-web:latest
             ghcr.io/animesh-workplace/oraraksha-web:${{ github.ref_name }}

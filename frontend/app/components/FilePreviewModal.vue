@@ -31,9 +31,11 @@ const fileUrl = computed(() => {
 })
 
 const isDesktopApp = computed(() => import.meta.client && Boolean((window as any).__TAURI__?.core?.invoke))
+const folderError = ref<string | null>(null)
 
 async function openFolder() {
   if (!props.path) return
+  folderError.value = null
   const tauri = (window as any).__TAURI__
   if (tauri?.core?.invoke) {
     try {
@@ -42,7 +44,9 @@ async function openFolder() {
         relPath: props.path,
       })
     } catch (e: any) {
-      console.error('open_file_location failed:', e)
+      const msg = e?.message || String(e)
+      console.error('open_file_location failed:', msg)
+      folderError.value = msg
     }
   }
 }
@@ -93,6 +97,7 @@ watch(() => [props.open, props.path], () => {
           >
             Open Folder
           </UButton>
+          <span v-if="folderError" class="text-xs text-red-600 dark:text-red-400 font-mono truncate block mt-1">{{ folderError }}</span>
           <UButton
             v-else
             :to="`${fileUrl}?download=1`"

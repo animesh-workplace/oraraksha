@@ -7,8 +7,8 @@ export COLUMNS=120
 
 BASE_DIR="${1:-/app}"
 RES_DIR="${2:-$BASE_DIR/resources}"
-WEB_PORT="${3:-8088}"
-API_PORT="${4:-8089}"
+WEB_PORT="${3:-8003}"
+API_PORT="${4:-8004}"
 
 mkdir -p "$BASE_DIR/data/db" "$BASE_DIR/data/projects" "$BASE_DIR/data/.tmp" "$BASE_DIR/data/backups" "$RES_DIR"
 mkdir -p /app/data-local/db
@@ -71,6 +71,20 @@ export JAVA_MAX_HEAP="${JAVA_MAX_HEAP:-8g}"
 
 LOG_DIR="$BASE_DIR/data/.tmp"
 
+# Probe an HTTP endpoint up to 3 times over ~4s; succeed on the first OK.
+# A single failed probe may just be a transient 'database is locked' while a
+# Celery job writes to SQLite — only restart a service that stays unreachable.
+probe_retry() {
+  local url="$1"
+  for i in 1 2 3; do
+    if curl -sf "$url" >/dev/null 2>&1; then
+      return 0
+    fi
+    [[ $i -lt 3 ]] && sleep 2
+  done
+  return 1
+}
+
 # 1. Redis
 if ! redis-cli ping >/dev/null 2>&1; then
   redis-server --daemonize yes --save "" --appendonly no --dir /tmp --bind 127.0.0.1 --port 6379
@@ -79,12 +93,19 @@ fi
 # 2. DB migrations + FastAPI API (bind 0.0.0.0 for reliable WSL2 <-> Windows localhost forwarding)
 cd /app/backend
 /app/workflow/.pixi/envs/default/bin/alembic upgrade head
-if ! pgrep -f "uvicorn app.main:app" >/dev/null 2>&1; then
+if ! probe_retry "http://127.0.0.1:${API_PORT}/api/health"; then
+  # Graceful restart: SIGTERM first, wait 3s, then SIGKILL
+  pkill -TERM -f '[u]vicorn app.main:app' || true
+  sleep 3
+  pkill -KILL -f '[u]vicorn app.main:app' || true
   setsid -f /app/workflow/.pixi/envs/default/bin/uvicorn app.main:app --host 0.0.0.0 --port "$API_PORT" \
     >"$LOG_DIR/api.log" 2>&1 </dev/null
 fi
 
 # 3. Celery Worker
+# Note: No HTTP health endpoint exists for Celery. We use pgrep as a basic liveness check;
+# a stuck worker (lost Redis, deadlock) won't be detected here. Consider adding a custom
+# health endpoint in the worker if needed.
 if ! pgrep -f "celery.*app.worker.celery_app" >/dev/null 2>&1; then
   setsid -f /app/workflow/.pixi/envs/default/bin/celery -A app.worker.celery_app:celery_app worker \
     --loglevel=INFO --concurrency=1 --prefetch-multiplier=1 \
@@ -92,7 +113,11 @@ if ! pgrep -f "celery.*app.worker.celery_app" >/dev/null 2>&1; then
 fi
 
 # 4. Nuxt Web (Bun)
-if ! pgrep -f "/app/frontend/.output/server/index.mjs" >/dev/null 2>&1; then
+if ! probe_retry "http://127.0.0.1:${WEB_PORT}/"; then
+  # Graceful restart: SIGTERM first, wait 3s, then SIGKILL
+  pkill -TERM -f '[/]app/frontend/.output/server/index.mjs' || true
+  sleep 3
+  pkill -KILL -f '[/]app/frontend/.output/server/index.mjs' || true
   cd /app/frontend
   HOST=0.0.0.0 NITRO_HOST=0.0.0.0 PORT="$WEB_PORT" NITRO_PORT="$WEB_PORT" \
   NUXT_APP_BASE_URL="/" \
