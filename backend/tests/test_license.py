@@ -268,3 +268,12 @@ def test_start_endpoint_is_gated(client, tmp_path, monkeypatch) -> None:
     assert r1.status_code == 200, r1.text
     r2 = client.post(f"{P}/projects/{pid2}/start", json={"mode": "fresh", "retention_policy": "keep_final_and_bams"}, headers=h)
     assert r2.status_code == 403 and r2.json()["detail"]["code"] == "quota_exhausted"
+
+
+def test_key_admin_refused_when_auth_disabled(client, monkeypatch) -> None:
+    """Standalone (AUTH_DISABLED) makes every caller an admin; key endpoints must stay closed."""
+    monkeypatch.setattr(settings, "auth_disabled", True)
+    assert client.get(f"{P}/admin/keys").status_code == 403
+    assert client.post(f"{P}/admin/keys", json={}).status_code == 403
+    # the public license API keeps working
+    assert client.get(f"{P}/license/public-key").status_code == 200

@@ -38,6 +38,9 @@ services:
     container_name: oraraksha-standalone-api
     restart: unless-stopped
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    env_file:
+      - path: ../../.env.license
+        required: false
     environment:
       API_PREFIX: "/api"
       COOKIE_PATH: "/"
@@ -82,6 +85,9 @@ services:
     restart: unless-stopped
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
     command: ["sh", "-c", "exec /app/workflow/.pixi/envs/default/bin/celery -A app.worker.celery_app worker --loglevel=INFO --concurrency=1"]
+    env_file:
+      - path: ../../.env.license
+        required: false
     environment:
       RUNNER_MODE: "celery"
       REDIS_URL: "redis://redis:6379/0"
