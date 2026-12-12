@@ -29,6 +29,19 @@ class Settings(BaseSettings):
     auth_disabled: bool = False
     host_home: str = ""
 
+    # Desktop licensing (access keys) + RustFS short-lived bucket credentials
+    license_signing_key: str = ""  # 64 hex chars (Ed25519 seed). Dev fallback derives from secret_key.
+    license_lease_hours: int = 48
+    license_enforce: bool = False  # True inside the desktop distro (set by oraraksha-start.sh)
+    license_file: str = ""  # default: <data_dir>/.tmp/license.json
+    license_gate_timeout: float = 8.0
+    license_cred_seconds: int = 3600
+    rustfs_endpoint: str = ""  # e.g. http://10.10.6.80 (local) or https://research.nibmg.ac.in (prod)
+    rustfs_bucket: str = "oraraksha-bucket"
+    rustfs_region: str = "us-east-1"
+    rustfs_sts_access_key: str = ""  # dedicated minting identity (server-side only)
+    rustfs_sts_secret_key: str = ""
+
     # Storage & workflow paths
     # On Server A: point data_dir/projects_dir to the sshfs/rclone mount from Server B.
     # On Server B / Single / Standalone: point to local NVMe data/projects.

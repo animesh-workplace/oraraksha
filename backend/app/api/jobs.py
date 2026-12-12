@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.projects import get_owned_project
@@ -16,6 +16,7 @@ from app.db.models import JobEvent, JobRun, Project
 from app.db.session import SessionLocal
 from app.schemas.job import JobEventOut, JobRunSummary, StartJobRequest
 from app.services.events import event_bus
+from app.services.license_gate import enforce as enforce_license
 from app.services.runner import enqueue_project_pipeline, request_stop_project
 from app.services.standalone import compute_workflow_state
 from app.services.storage import BUSY_STATES, project_has_fastqs, samplesheet_status
@@ -39,6 +40,14 @@ def start_project(
         st, msg = samplesheet_status(proj.analysis_mode, proj.directory)
         if st != "ok":
             raise HTTPException(status_code=400, detail=msg)
+
+    # Desktop licensing: consume one analysis (no-op unless LICENSE_ENFORCE=true).
+    # Only a fresh run consumes quota; resuming a previously started project is idempotent per ref.
+    fresh_runs = db.execute(
+        select(func.count()).select_from(JobRun).where(JobRun.project_id == proj.id, JobRun.snakemake_mode == "fresh")
+    ).scalar_one()
+    n = fresh_runs + 1 if payload.mode == "fresh" else max(fresh_runs, 1)
+    enforce_license(f"project-{proj.id}-{proj.created_at.isoformat()}-fresh{n}")
 
     run = JobRun(
         project_id=proj.id,

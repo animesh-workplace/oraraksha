@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install backend deps
+        working-directory: backend
+        run: pip install fastapi uvicorn sqlalchemy alembic pydantic-settings pyjwt python-multipart celery redis "psycopg[binary]" cryptography boto3 pytest httpx
+      - name: Backend tests (API, licensing, quota race, gate)
+        working-directory: backend
+        run: python -m pytest -v
+      - name: Alembic migration applies
+        working-directory: backend
+        env: { DATABASE_URL: "sqlite:////tmp/mig.db" }
+        run: alembic upgrade head
+
+  license-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: license-core tests (lease verify incl. Python interop, env selection, mount builder)
+        working-directory: desktop/license-core
+        run: cargo test --locked || cargo test
+
+  desktop-windows-compile:
+    # Compiles and unit-tests the Windows-only code paths (WSL import, mount, headless).
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Placeholder rootfs (resource must exist at build time)
+        shell: bash
+        run: touch oraraksha-wsl-rootfs.tar.gz
+      - name: cargo test (src-tauri)
+        working-directory: desktop/src-tauri
+        run: cargo test
+
+  rootfs-mount-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build rootfs image (checks pinned+verified rclone, fuse3)
+        run: docker build -f deploy/desktop/Dockerfile.wsl -t oraraksha-wsl-rootfs:build .
+      - name: Read-only mount smoke test against MinIO
+        run: tests/e2e/rclone_mount_smoke.sh oraraksha-wsl-rootfs:build
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - working-directory: frontend
+        run: bun install --frozen-lockfile || bun install
+      - working-directory: frontend
+        run: bun run build
