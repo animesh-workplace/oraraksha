@@ -10,7 +10,7 @@ data/postgres/
 data/.tmp/
 data/nginx-cache/
 data/nginx-logs/
-data/test_data/
+data/test_data*/
 
 # Frontend / Desktop / Workflow build caches
 frontend/node_modules/

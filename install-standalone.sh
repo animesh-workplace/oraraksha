@@ -11,8 +11,8 @@ ORARAKSHA_HF_BUCKET="${ORARAKSHA_HF_BUCKET:-hf://buckets/anime-sssh/oraraksha}"
 ORARAKSHA_RESOURCES_URL="${ORARAKSHA_RESOURCES_URL:-}"
 ORARAKSHA_RESOURCES_SHA256="${ORARAKSHA_RESOURCES_SHA256:-}"
 HF_TOKEN="${HF_TOKEN:-}"
-STANDALONE_PORT="${STANDALONE_PORT:-8088}"
-STANDALONE_API_PORT="${STANDALONE_API_PORT:-8089}"
+STANDALONE_PORT="${STANDALONE_PORT:-8003}"
+STANDALONE_API_PORT="${STANDALONE_API_PORT:-8004}"
 HOST_DATA_ROOT="${HOST_DATA_ROOT:-}"
 THREADS="${THREADS:-4}"
 WORKER_CPUS="${WORKER_CPUS:-$THREADS}"
@@ -26,7 +26,7 @@ Usage: ./install-standalone.sh [options]
   --repo-url <url>        GitHub repository URL to clone (if not already inside repo)
   --resources-url <url>   Hugging Face / mirror archive URL for resources/
   --data-root <dir>       Extra host directory to mount read-only at identical path
-  --port <port>           Local loopback port (default: 8088)
+  --port <port>           Local loopback port (default: 8003)
   --threads <n>           Snakemake CPU threads (default: nproc)
   --heap <size>           Java max heap (default: 16g)
 EOF

@@ -99,6 +99,17 @@ fn emit_log(app: &AppHandle, msg: impl Into<String>) {
     let _ = app.emit("bootstrap-log", msg.into());
 }
 
+/// Parse a port from an env var, falling back to `default` when unset or not a
+/// valid u16. Values from the environment are interpolated into shell commands
+/// (WSL path) and bound as localhost ports, so non-numeric or out-of-range
+/// input must never reach either.
+fn port_from_env(name: &str, default: u16) -> u16 {
+    env::var(name)
+        .ok()
+        .and_then(|v| v.trim().parse::<u16>().ok())
+        .unwrap_or(default)
+}
+
 fn emit_step(app: &AppHandle, step: u8, state: &'static str, detail: impl Into<String>) {
     let detail_str = detail.into();
     let _ = app.emit(
@@ -417,24 +428,24 @@ fn open_file_location(app: AppHandle, project_dir: Option<String>, rel_path: Str
             Command::new("explorer.exe")
                 .arg(arg)
                 .spawn()
-                .map_err(|e| format!("Failed to open Explorer: {e}"))?;
+                .map_err(|e| format!("Failed to open Explorer for '{}': {e}", target.display()))?;
         } else {
             let dir = target.parent().unwrap_or(&data_root);
             let open_dir = if dir.exists() { dir } else { &data_root };
             Command::new("explorer.exe")
                 .arg(open_dir.to_string_lossy().to_string())
                 .spawn()
-                .map_err(|e| format!("Failed to open Explorer: {e}"))?;
+                .map_err(|e| format!("Failed to open Explorer for '{}': {e}", open_dir.display()))?;
         }
         return Ok(());
     }
     #[cfg(target_os = "macos")]
     {
         if target.exists() {
-            Command::new("open").args(["-R", &target.to_string_lossy()]).spawn().map_err(|e| e.to_string())?;
+            Command::new("open").args(["-R", &target.to_string_lossy()]).spawn().map_err(|e| format!("Failed to reveal '{}' in Finder: {e}", target.display()))?;
         } else {
             let dir = target.parent().unwrap_or(&data_root);
-            Command::new("open").arg(dir).spawn().map_err(|e| e.to_string())?;
+            Command::new("open").arg(dir).spawn().map_err(|e| format!("Failed to open '{}': {e}", dir.display()))?;
         }
         return Ok(());
     }
@@ -442,7 +453,7 @@ fn open_file_location(app: AppHandle, project_dir: Option<String>, rel_path: Str
     {
         let dir = target.parent().unwrap_or(&data_root);
         let open_dir = if dir.exists() { dir } else { &data_root };
-        Command::new("xdg-open").arg(open_dir).spawn().map_err(|e| e.to_string())?;
+        Command::new("xdg-open").arg(open_dir).spawn().map_err(|e| format!("Failed to open '{}' with xdg-open: {e}", open_dir.display()))?;
         Ok(())
     }
 }
@@ -889,7 +900,10 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
 
     // Step 4: Keep a persistent WSL2 foreground session alive (prevents WSL2 8s idle shutdown killing services),
     // sync the latest embedded oraraksha-start.sh into the distro, and launch services cleanly.
-    let (web_port, api_port) = ("8088", "8089");
+    // Read ports from environment (set by .env or compose) with defaults matching .env.example.
+    // Validated as u16 before interpolation into the root bash -lc command below.
+    let web_port = port_from_env("STANDALONE_PORT", 8003);
+    let api_port = port_from_env("STANDALONE_API_PORT", 8004);
     emit_step(app, 4, "active", "Starting OraRaksha services inside WSL2...");
 
     if let Some(state) = app.try_state::<WslKeepAlive>() {
@@ -942,6 +956,8 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
     }
 
     let start_cmd = format!(
+        // web_port/api_port are validated u16s (port_from_env), so interpolation
+        // here cannot inject shell metacharacters; wsl_root/wsl_res are quoted.
         "COLUMNS=120 /usr/local/bin/oraraksha-start.sh '{wsl_root}' '{wsl_res}' '{web_port}' '{api_port}'"
     );
     let mut start = new_cmd("wsl.exe");
@@ -952,7 +968,7 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
     }
     emit_step(app, 4, "done", "OraRaksha services running");
 
-    // Step 5: Wait for localhost:8088
+    // Step 5: Wait for the web port (default 8003)
     let addr = format!("127.0.0.1:{web_port}");
     let target_url = format!("http://{addr}/");
     emit_step(app, 5, "active", format!("Connecting to {target_url}..."));
@@ -1086,19 +1102,27 @@ fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
         .map_err(|e| e.to_string())?
         .join("compose.yml");
 
-    let (web_port, api_port) = if TcpStream::connect("127.0.0.1:8088").is_ok()
-        || TcpStream::connect("127.0.0.1:8089").is_ok()
+    // Read ports from environment with defaults matching .env.example (validated u16)
+    let web_port = port_from_env("STANDALONE_PORT", 8003);
+    let api_port = port_from_env("STANDALONE_API_PORT", 8004);
+    // If default ports are occupied, fall back to alternate ports (e.g. for parallel instances)
+    let (web_port, api_port) = if TcpStream::connect(format!("127.0.0.1:{}", web_port)).is_ok()
+        || TcpStream::connect(format!("127.0.0.1:{}", api_port)).is_ok()
     {
-        ("18088", "18089")
+        // Calculate alternates by adding 10000; checked so a huge env override
+        // can't wrap/panic — it just falls back to the default alt range.
+        let web_alt = web_port.checked_add(10_000).unwrap_or(18003);
+        let api_alt = api_port.checked_add(10_000).unwrap_or(18004);
+        (web_alt, api_alt)
     } else {
-        ("8088", "8089")
+        (web_port, api_port)
     };
 
     let mut up = new_cmd(runtime);
     up.args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "up", "-d"])
         .env("PATH", &path_env)
-        .env("STANDALONE_PORT", web_port)
-        .env("STANDALONE_API_PORT", api_port)
+        .env("STANDALONE_PORT", web_port.to_string())
+        .env("STANDALONE_API_PORT", api_port.to_string())
         .env("HOST_HOME", &host_home)
         .env("HOST_HOME_TARGET", host_home.to_string_lossy().to_string())
         .env("ORARAKSHA_DATA_DIR", &data_dir)
