@@ -3,9 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader};
-#[cfg(target_os = "windows")]
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -40,6 +38,7 @@ const BUNDLED_ROOTFS: &str = "oraraksha-wsl-rootfs.tar.gz";
 const EMBEDDED_START_SCRIPT: &str = include_str!("../../../deploy/desktop/oraraksha-start.sh");
 
 struct WslKeepAlive(Mutex<Option<Child>>);
+struct LogBuffer(Mutex<Vec<String>>);
 
 const REQUIRED_RESOURCES_GB: u64 = 55;
 const REQUIRED_HEADROOM_GB: u64 = 15;
@@ -99,7 +98,33 @@ fn new_cmd(bin: &str) -> Command {
 }
 
 fn emit_log(app: &AppHandle, msg: impl Into<String>) {
-    let _ = app.emit("bootstrap-log", msg.into());
+    let line = msg.into();
+    if let Some(buf) = app.try_state::<LogBuffer>() {
+        if let Ok(mut guard) = buf.0.lock() {
+            if guard.len() >= 5000 {
+                let drain = guard.len() - 4500;
+                guard.drain(0..drain);
+            }
+            guard.push(line.clone());
+        }
+    }
+    let log_dir = licensing::config_dir();
+    let _ = fs::create_dir_all(&log_dir);
+    if let Ok(mut f) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_dir.join("install.log"))
+    {
+        let _ = writeln!(f, "{line}");
+    }
+    let _ = app.emit("bootstrap-log", line);
+}
+
+#[tauri::command]
+fn get_bootstrap_logs(app: AppHandle) -> Vec<String> {
+    app.try_state::<LogBuffer>()
+        .and_then(|b| b.0.lock().ok().map(|g| g.clone()))
+        .unwrap_or_default()
 }
 
 /// Parse a port from an env var, falling back to `default` when unset or not a
@@ -332,37 +357,77 @@ fn is_install_root_intact(root: &Path) -> bool {
     }
 }
 
+/// Strip ANSI CSI/OSC escape sequences and NUL bytes (which `wsl.exe` emits in UTF-16LE).
+fn clean_stream_line(raw: &[u8]) -> String {
+    let filtered: Vec<u8> = raw.iter().copied().filter(|&b| b != 0).collect();
+    let s = String::from_utf8_lossy(&filtered);
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if matches!(chars.peek(), Some('[')) {
+                chars.next();
+                while let Some(&nc) = chars.peek() {
+                    chars.next();
+                    if ('@'..='~').contains(&nc) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out.trim_end().to_string()
+}
+
+fn stream_pipe(app: AppHandle, mut pipe: impl Read + Send + 'static, tail_limit: usize) -> thread::JoinHandle<Vec<String>> {
+    thread::spawn(move || {
+        let mut tail: Vec<String> = Vec::new();
+        let mut buf = [0u8; 4096];
+        let mut pending: Vec<u8> = Vec::new();
+        loop {
+            match pipe.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    for &b in &buf[..n] {
+                        if b == b'\n' || b == b'\r' {
+                            let line = clean_stream_line(&pending);
+                            pending.clear();
+                            if !line.trim().is_empty() {
+                                emit_log(&app, &line);
+                                tail.push(line);
+                                if tail.len() > tail_limit {
+                                    tail.remove(0);
+                                }
+                            }
+                        } else {
+                            pending.push(b);
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        if !pending.is_empty() {
+            let line = clean_stream_line(&pending);
+            if !line.trim().is_empty() {
+                emit_log(&app, &line);
+                tail.push(line);
+                if tail.len() > tail_limit {
+                    tail.remove(0);
+                }
+            }
+        }
+        tail
+    })
+}
+
 fn run_streaming(app: &AppHandle, mut cmd: Command) -> Result<(), String> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("Failed to launch process: {e}"))?;
-    let t_out = child.stdout.take().map(|stdout| {
-        let app_c = app.clone();
-        thread::spawn(move || {
-            let mut tail: Vec<String> = Vec::new();
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                emit_log(&app_c, &line);
-                tail.push(line);
-                if tail.len() > 8 {
-                    tail.remove(0);
-                }
-            }
-            tail
-        })
-    });
-    let t_err = child.stderr.take().map(|stderr| {
-        let app_c = app.clone();
-        thread::spawn(move || {
-            let mut tail: Vec<String> = Vec::new();
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                emit_log(&app_c, &line);
-                tail.push(line);
-                if tail.len() > 10 {
-                    tail.remove(0);
-                }
-            }
-            tail
-        })
-    });
+    let t_out = child.stdout.take().map(|stdout| stream_pipe(app.clone(), stdout, 30));
+    let t_err = child.stderr.take().map(|stderr| stream_pipe(app.clone(), stderr, 30));
     let status = child.wait().map_err(|e| e.to_string())?;
     let out_tail = t_out.and_then(|t| t.join().ok()).unwrap_or_default();
     let err_tail = t_err.and_then(|t| t.join().ok()).unwrap_or_default();
@@ -694,6 +759,16 @@ fn wsl_root_script(script: &str, input: &str) -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
+fn wsl_root_script_logged(app: &AppHandle, script: &str, input: &str) -> Result<(), String> {
+    let mut cmd = new_cmd("wsl.exe");
+    cmd.args(["-d", WSL_DISTRO, "-u", "root", "--", "bash", "-lc", script]);
+    if input.is_empty() {
+        return run_streaming(app, cmd);
+    }
+    wsl_root_script(script, input)
+}
+
+#[cfg(target_os = "windows")]
 fn push_credentials(creds: &license_core::mount::BucketCredentials) -> Result<(), String> {
     wsl_root_script(&licensing::cred_install_script(), &license_core::mount::credential_process_json(creds))
 }
@@ -704,7 +779,7 @@ fn mount_references(app: &AppHandle, _root: &Path, lic: &licensing::Ensured) -> 
         Some(c) => push_credentials(c)?,
         None => emit_log(app, "Offline: using previously issued bucket credentials if still valid."),
     }
-    match wsl_root_script(&licensing::mount_script(), "") {
+    match wsl_root_script_logged(app, &licensing::mount_script(), "") {
         Ok(()) => Ok(()),
         // Offline with a valid lease: let the user open existing results; analyses need the mount.
         Err(e) if lic.offline => {
@@ -943,7 +1018,7 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
             "--",
             "bash",
             "-lc",
-            "COLUMNS=120 rm -rf /app/workflow/.pixi/envs && cd /app/workflow && COLUMNS=120 pixi install -e default && touch /app/workflow/.pixi/envs/default/.install-complete",
+            "COLUMNS=120 rm -rf /app/workflow/.pixi/envs && cd /app/workflow && COLUMNS=120 pixi install -v -e default && touch /app/workflow/.pixi/envs/default/.install-complete",
         ]);
         if let Err(first_err) = run_streaming(app, pixi) {
             emit_log(
@@ -958,7 +1033,7 @@ fn bootstrap_windows_wsl(app: &AppHandle) -> Result<String, String> {
                 "--",
                 "bash",
                 "-lc",
-                "COLUMNS=120 rm -rf /app/workflow/.pixi/envs && cd /app/workflow && COLUMNS=120 pixi install -e default --link-mode copy && touch /app/workflow/.pixi/envs/default/.install-complete",
+                "COLUMNS=120 rm -rf /app/workflow/.pixi/envs && cd /app/workflow && COLUMNS=120 pixi install -v -e default --link-mode copy && touch /app/workflow/.pixi/envs/default/.install-complete",
             ]);
             if let Err(e) = run_streaming(app, pixi_copy) {
                 emit_step(app, 2, "error", &e);
@@ -1372,6 +1447,7 @@ fn main() {
 
     let app = tauri::Builder::default()
         .manage(WslKeepAlive(Mutex::new(None)))
+        .manage(LogBuffer(Mutex::new(Vec::new())))
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             if headless {
@@ -1392,7 +1468,8 @@ fn main() {
             backup_database,
             bootstrap_oraraksha,
             license_status,
-            activate_license
+            activate_license,
+            get_bootstrap_logs
         ])
         .build(tauri::generate_context!())
         .expect("error while building OraRaksha desktop");
@@ -1408,4 +1485,15 @@ fn main() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean_stream_line;
+
+    #[test]
+    fn clean_stream_line_strips_ansi_and_nuls() {
+        let raw = b"\x1b[32mI\x1b[0m Installing \x00pixi\x00 env   \x1b[K";
+        assert_eq!(clean_stream_line(raw), "I Installing pixi env");
+    }
 }
