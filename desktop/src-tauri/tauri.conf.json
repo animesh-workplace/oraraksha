@@ -39,8 +39,7 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../../deploy/desktop/compose.yml": "compose.yml",
-      "../../oraraksha-wsl-rootfs.tar.gz": "oraraksha-wsl-rootfs.tar.gz"
+      "../../deploy/desktop/compose.yml": "compose.yml"
     },
     "windows": {
       "nsis": {
