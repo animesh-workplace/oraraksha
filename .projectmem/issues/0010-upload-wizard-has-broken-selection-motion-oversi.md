@@ -1,0 +1,5 @@
+# #0010 Upload wizard has broken selection motion, oversized workflow cards, low contrast and fixed-theme input surfaces across steps; FilePond and verification/launch panels also ignore light/dark styling
+
+- 2026-12-13T10:09:42Z `issue`: Upload wizard has broken selection motion, oversized workflow cards, low contrast and fixed-theme input surfaces across steps; FilePond and verification/launch panels also ignore light/dark styling [frontend/app/pages/index.vue]
+- 2026-12-13T10:11:32Z `attempt`: Reworked wizard steps and selection cards, corrected light/dark surfaces and text contrast in upload/verification/launch, and made FilePond panel colors theme variables with important background override; production build succeeded and public page/API return 200, web health is healthy. [frontend/app/pages/index.vue] (worked)
+- 2026-12-13T10:11:32Z `fix`: Compact workflow selection cards now animate state changes without lift, labels render below step numbers, and upload/verification/launch inputs, panels, table and FilePond colors respond to light/dark mode; rebuilt standalone web serves healthy on port 8003.

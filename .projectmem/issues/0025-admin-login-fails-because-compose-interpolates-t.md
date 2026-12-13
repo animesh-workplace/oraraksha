@@ -1,0 +1,5 @@
+# #0025 Admin login fails because Compose interpolates the dollar signs in the PBKDF2 ADMIN_PASSWORD_HASH from the project .env, resolving the API environment variable to blank.
+
+- 2026-12-13T15:11:38Z `issue`: Admin login fails because Compose interpolates the dollar signs in the PBKDF2 ADMIN_PASSWORD_HASH from the project .env, resolving the API environment variable to blank. [deploy/standalone/compose.yml]
+- 2026-12-13T15:15:41Z `attempt`: Confirmed root cause: Compose never passed the project .env hash into the API service. Moved admin settings into ignored .env.admin and wired it as an explicit env_file in standalone and dev Compose; recreated API and confirmed username Admin with a valid loaded PBKDF2 hash. Admin page and API health return HTTP 200. [deploy/standalone/compose.yml] (worked)
+- 2026-12-13T15:15:45Z `fix`: Standalone and dev API services now load admin credentials from .env.admin directly, avoiding Compose interpolation of the password hash. Restarted the API and verified the runtime hash format and admin username; admin page and API health return HTTP 200. [deploy/standalone/compose.yml]

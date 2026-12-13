@@ -7,12 +7,14 @@ import shutil
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 
-from app.auth.deps import AdminUserDep, DbDep
+from app.auth.deps import AdminUserDep, DbDep, _extract_token
+from app.auth.security import decode_access_token
 from app.config import settings
 from app.db.models import AccessKey, Activation, AnalysisConsumption, Project, User
 from app.services import license as lic
@@ -112,11 +114,18 @@ def get_project_log(
 
 
 # ---------------- Access keys (desktop licensing) ----------------
-def _require_key_admin(principal: AdminUserDep) -> AdminUserDep:
-    """Key administration needs a real admin session. With AUTH_DISABLED (standalone) everyone is an
-    admin, so these endpoints are refused there; use `python -m app.cli key ...` instead."""
+def _require_key_admin(principal: AdminUserDep, request: Request) -> AdminUserDep:
+    """Require the configured admin login even when standalone skips ordinary app auth."""
     if settings.auth_disabled:
-        raise HTTPException(status_code=403, detail="Key administration is disabled when authentication is disabled. Use the CLI.")
+        token = _extract_token(request)
+        if not token:
+            raise HTTPException(status_code=403, detail="Sign in with the administrator account to manage access keys.")
+        try:
+            payload = decode_access_token(token)
+        except jwt.PyJWTError as exc:
+            raise HTTPException(status_code=401, detail="Invalid or expired administrator session.") from exc
+        if payload.get("sub") != "env-admin" or payload.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="Administrator access required.")
     return principal
 
 

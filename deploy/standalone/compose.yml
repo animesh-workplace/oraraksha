@@ -41,6 +41,8 @@ services:
     env_file:
       - path: ../../.env.license
         required: false
+      - path: ../../.env.admin
+        required: false
     environment:
       API_PREFIX: "/api"
       COOKIE_PATH: "/"
@@ -54,13 +56,14 @@ services:
       WORKFLOW_DIR: "/app/workflow"
       RESOURCES_DIR: "/app/resources"
       HOST_HOME: "${HOST_HOME:-/home}"
+      HOME: "/tmp"
       TMPDIR: "/app/data/.tmp"
       THREADS: "${THREADS:-4}"
       JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
     volumes:
       - "../../data:/app/data"
       - "../../resources:/app/resources:ro"
-      - "${HOST_HOME}:${HOST_HOME}:ro"
+      - "${HOST_HOME:-/home}:${HOST_HOME:-/home}:ro"
     ports:
       - "127.0.0.1:${STANDALONE_API_PORT:-8004}:8000"
     networks:
@@ -71,7 +74,6 @@ services:
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=256m
-      - /home/appuser:rw,noexec,nosuid,nodev,mode=1777,size=128m
     cap_drop:
       - ALL
     security_opt:
@@ -97,13 +99,14 @@ services:
       WORKFLOW_DIR: "/app/workflow"
       RESOURCES_DIR: "/app/resources"
       HOST_HOME: "${HOST_HOME:-/home}"
+      HOME: "/tmp"
       TMPDIR: "/app/data/.tmp"
       THREADS: "${THREADS:-4}"
       JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
     volumes:
       - "../../data:/app/data"
       - "../../resources:/app/resources:ro"
-      - "${HOST_HOME}:${HOST_HOME}:ro"
+      - "${HOST_HOME:-/home}:${HOST_HOME:-/home}:ro"
     networks:
       - oraraksha-standalone-net
     depends_on:
@@ -114,7 +117,6 @@ services:
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=512m
-      - /home/appuser:rw,noexec,nosuid,nodev,mode=1777,size=256m
     cap_drop:
       - ALL
     security_opt:
@@ -165,6 +167,44 @@ services:
     pids_limit: 64
     healthcheck:
       test: ["CMD-SHELL", "bun -e \"fetch('http://127.0.0.1:3000/oraraksha/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
+  admin-ui:
+    build:
+      context: ../..
+      dockerfile: deploy/standalone/Dockerfile.admin
+      args:
+        APP_UID: "${APP_UID:-1000}"
+        APP_GID: "${APP_GID:-1000}"
+        NUXT_APP_BASE_URL: "${PORTAL_BASE_PATH:-/oraraksha}/admin/"
+        NUXT_PUBLIC_API_BASE: "${PORTAL_BASE_PATH:-/oraraksha}/api"
+    image: oraraksha-standalone-admin:local
+    container_name: oraraksha-standalone-admin
+    restart: unless-stopped
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    environment:
+      NUXT_APP_BASE_URL: "${PORTAL_BASE_PATH:-/oraraksha}/admin/"
+      NUXT_PUBLIC_API_BASE: "${PORTAL_BASE_PATH:-/oraraksha}/api"
+    ports:
+      - "127.0.0.1:${STANDALONE_ADMIN_PORT:-8005}:3000"
+    networks:
+      - oraraksha-standalone-net
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD-SHELL", "bun -e \"fetch('http://127.0.0.1:3000/oraraksha/admin/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval: 20s
       timeout: 5s
       retries: 3
