@@ -6,6 +6,8 @@ _Last updated: 2026-12-13_
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
 
 ## Recent issues
+- [DONE] #0028 Celery worker crashed on Windows WSL2 (leaving analyses queued) with billiard.heap.Arena FileNotFoundError because prefork tried to mmap in missing/unmounted /dev/shm or 9P TMPDIR (fixed)
+- [DONE] #0027 Verify & Continue appeared to do nothing when /verify returned ok:false because handleStepNext stayed on Step 1 while verifyResult.errors only rendered on Step 2 (fixed)
 - [DONE] #0026 Tauri v2 ACL rejected license_status (and other custom commands) from http://127.0.0.1:<port>/oraraksha/ because AppManifest::commands was not registered in build.rs and capabilities/default.json (fixed)
 - [DONE] #0025 Admin login fails because Compose interpolates the dollar signs in the PBKDF2 ADMIN_PASSWORD_HASH from the project .env, resolving the API environment variable to blank. [deploy/standalone/compose.yml] (fixed)
 - [DONE] #0024 User requires access-key administration to be a separate Nuxt app served at /oraraksha/admin/, with all admin UI removed from the standalone OraRaksha Nuxt app. [frontend/app/layouts/default.vue] (fixed)
@@ -14,9 +16,7 @@ Replace this placeholder with a concise description of what this project does, w
 - [DONE] #0021 Windows FilePond drop does not fire because Tauri native drag/drop handler is enabled by default and replaces WebView2 HTML5 drop handling; FilePond listens for HTML5 events. [desktop/src-tauri/tauri.conf.json] (fixed)
 - [DONE] #0020 API and worker fail to start because their tmpfs mounts target /home/appuser beneath the read-only host /home bind mount. Docker cannot create the nested mountpoint. [deploy/standalone/compose.yml] (fixed)
 - [DONE] #0019 HOST_HOME is required for Compose because the host-home bind mount has no interpolation fallback, despite the container environment defaulting HOST_HOME to /home. [deploy/standalone/compose.yml] (fixed)
-- [DONE] #0018 Step 3 launch screen should follow the provided reference with a clear workflow preview, retention policy cards, and one compact launch footer; omit per-patient storage and runtime estimates. [frontend/app/pages/index.vue] (fixed)
-- [DONE] #0017 Verification search and filter controls and the Checks Passed block are unwanted; cap patient ID chips at three, scroll the pairing list for larger cohorts, and remove the post-upload sample summary. [frontend/app/pages/index.vue] (fixed)
-- ...and 17 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 19 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - Use multi-stage Dockerfile: lightweight Python 3.11 web image and micromamba worker image with ./resources mounted :ro and TMPDIR=/app/data/.tmp.
@@ -33,7 +33,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Access-key administration lives in a separate Nuxt app (admin-frontend/ at /oraraksha/admin/ on port 8005) rather than inside frontend/. Even when AUTH_DISABLED=true in standalone/dev mode, /admin/keys endpoints require a valid env-admin bearer token (credentials loaded via .env.admin to avoid... [backend/app/api/admin.py]
 
 ## Notes
-- High churn detected: data/db/standalone.db-shm (39 edits in 10 min) [data/db/standalone.db-shm]
 - Set HOST_HOME=/home/animesh when invoking standalone Compose in this environment; otherwise the host-home bind mount expands to an invalid ::ro volume. [deploy/standalone/compose.yml]
 - In-app license UI is complete for the licensing plan: header badge + desktopMode-only banner in layouts/default.vue, LicenseActivationModal.vue (no reason field), startWorkflow() license gate in index.vue, Tauri invoke + /license/browser/{activate,status} fallback in useLicenseStatus.ts, and... [frontend/app/composables/useLicenseStatus.ts]
 - Detailed live installation logs: stream stdout/stderr on both \r and \n with ANSI/NUL stripping, pass -v to pixi install, stream mount script output, persist install.log, buffer logs via get_bootstrap_logs, and add Copy logs button in desktop/ui/index.html. [desktop/src-tauri/src/main.rs]
@@ -43,6 +42,7 @@ Replace this placeholder with a concise description of what this project does, w
 - Fixed DAG node-click file viewer drawer: removed stale fileViewer.state.* template refs (fileViewer is already reactive state), destructured filteredGroups, changed fixed inset-y-0 right-0 to fixed inset-0 so backdrop/drawer renders, opened drawer even for 0-output nodes, fixed USelect... [frontend/app/pages/projects/[id]/index.vue]
 - Completed project page UX polish: sticky equal-height Files & Logs edge tabs, grouped All-Files popup + full-list Prev/Next + backdrop closeAll, compact scrollable Snakemake logs popup, green WS dot indicator, always-visible clickable navbar license indicator + modal summary, and... [frontend/app/pages/projects/[id]/index.vue]
 - Commit 9d723bd: feat(ui,admin): separate admin portal, navbar license indicator, sticky Files & Logs popups, and Windows debug guide (v0.3.0-dev.3) (files...
+- Commit 5400092: desktop: register custom commands in Tauri ACL for local webview (files: desktop/src-tauri/build.rs,desktop/src-tauri/capabilities/default.json,desktop/src-tauri/gen/schemas/acl-manifests.json,desktop/src-tauri/gen/schemas/capabilities.json,desktop/src-tauri/gen/schemas/desktop-sc...
 
 ## Key files
 - `frontend/app/pages/index.vue`
@@ -54,8 +54,8 @@ Replace this placeholder with a concise description of what this project does, w
 - `desktop/src-tauri/Cargo.lock`
 - `deploy/standalone/compose.dev.yml`
 - `desktop/ui/index.html`
-- `deploy/desktop/Dockerfile.wsl`
 - `deploy/desktop/oraraksha-start.sh`
+- `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
 - `desktop/src-tauri/capabilities/default.json`
 - `frontend/app/composables/useLicenseStatus.ts`
