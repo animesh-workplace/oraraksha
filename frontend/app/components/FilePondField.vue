@@ -91,64 +91,49 @@ onBeforeUnmount(() => {
   font-family: var(--font-sans);
 }
 
+.oraraksha-pond {
+  --pond-start: #c9d6ff;
+  --pond-end: #dce5ff;
+}
+
+.oraraksha-pond--sky {
+  --pond-start: #a7dcf8;
+  --pond-end: #ccebfb;
+}
+
+.oraraksha-pond--mint {
+  --pond-start: #c8eed8;
+  --pond-end: #e1f7eb;
+}
+
+.dark .oraraksha-pond {
+  --pond-start: #1e294a;
+  --pond-end: #1a2442;
+}
+
+.dark .oraraksha-pond--sky {
+  --pond-start: #12324a;
+  --pond-end: #0f2a3e;
+}
+
+.dark .oraraksha-pond--mint {
+  --pond-start: #11352a;
+  --pond-end: #0e2c23;
+}
+
 .oraraksha-pond .filepond--panel-root {
-  background: linear-gradient(
-    155deg,
-    rgba(201, 214, 255, 0.42) 0%,
-    rgba(220, 229, 255, 0.55) 100%
-  );
+  background: linear-gradient(155deg, var(--pond-start), var(--pond-end)) !important;
   border: 1.5px dashed rgba(100, 116, 139, 0.35);
   border-radius: 14px;
-  transition:
-    border-color 160ms ease,
-    background-color 160ms ease,
-    box-shadow 160ms ease;
-}
-
-.oraraksha-pond--sky .filepond--panel-root {
-  background: linear-gradient(
-    155deg,
-    rgba(167, 220, 248, 0.42) 0%,
-    rgba(204, 235, 251, 0.58) 100%
-  );
-}
-
-.oraraksha-pond--mint .filepond--panel-root {
-  background: linear-gradient(
-    155deg,
-    rgba(200, 238, 216, 0.48) 0%,
-    rgba(225, 247, 235, 0.62) 100%
-  );
+  transition: background 220ms ease, border-color 160ms ease;
 }
 
 .oraraksha-pond .filepond--root:hover .filepond--panel-root {
   border-color: rgba(15, 23, 42, 0.55);
-  box-shadow: 0 4px 14px -8px rgba(15, 23, 42, 0.14);
 }
 
 .dark .oraraksha-pond .filepond--panel-root {
-  background: linear-gradient(
-    155deg,
-    rgba(30, 41, 74, 0.65) 0%,
-    rgba(26, 36, 66, 0.72) 100%
-  );
   border-color: rgba(148, 163, 184, 0.28);
-}
-
-.dark .oraraksha-pond--sky .filepond--panel-root {
-  background: linear-gradient(
-    155deg,
-    rgba(18, 50, 74, 0.65) 0%,
-    rgba(15, 42, 62, 0.72) 100%
-  );
-}
-
-.dark .oraraksha-pond--mint .filepond--panel-root {
-  background: linear-gradient(
-    155deg,
-    rgba(17, 53, 42, 0.65) 0%,
-    rgba(14, 44, 35, 0.72) 100%
-  );
 }
 
 .dark .oraraksha-pond .filepond--root:hover .filepond--panel-root {

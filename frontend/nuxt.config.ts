@@ -4,6 +4,9 @@ export default defineNuxtConfig({
     compatibilityVersion: 4,
   },
   devtools: { enabled: false },
+  devServer: {
+    errorChannel: `${(process.env.NUXT_APP_BASE_URL || '/').replace(/\/$/, '')}/__nuxt_dev__/error`,
+  },
   telemetry: false,
   modules: ['@nuxt/ui'],
   icon: {

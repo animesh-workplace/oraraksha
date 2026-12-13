@@ -7,6 +7,7 @@ import type { DagEdge, DagNode } from '~/components/WorkflowLinkerGraph.vue'
 import type { ProjectStats } from '~/components/ResultStatsGrid.vue'
 import FastqViewer from '~/components/FastqViewer.vue'
 import BamViewer from '~/components/BamViewer.vue'
+import { useFileViewer } from '~/composables/useFileViewer'
 
 interface WorkflowState {
   analysis_mode: string
@@ -36,19 +37,95 @@ let ws: WebSocket | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let destroyed = false
 
-// Side panel state for node file preview
-const sidePanelOpen = ref(false)
-const sidePanelFiles = ref<string[]>([])
-const sidePanelPreviewPath = ref<string | null>(null)
-const sidePanelFileKind = ref<'fastq' | 'bam' | 'pdf' | 'html' | 'table' | 'download'>('download')
-const sidePanelTableCols = ref<string[]>([])
-const sidePanelTableRows = ref<Record<string, string>[]>([])
-const sidePanelTableLoading = ref(false)
-const sidePanelTableQuery = ref('')
-const sidePanelFolderError = ref<string | null>(null)
-
 const selectedNode = computed(() =>
   wfState.value?.nodes.find((n) => n.id === selectedStageId.value) || wfState.value?.nodes[0] || null,
+)
+
+// New file viewer drawer (replaces old Teleport side panel)
+const {
+  state: fileViewer,
+  filteredGroups,
+  openBrowser,
+  closeBrowser,
+  toggleGroup,
+  isGroupExpanded,
+  openViewer,
+  closeViewer,
+  closeAll,
+  canGoPrev,
+  canGoNext,
+  goPrev,
+  goNext,
+  toggleFullscreen,
+  downloadFile,
+  openInFolder,
+} = useFileViewer()
+
+// Handle node selection - open browser drawer with node outputs
+function onNodeSelect(id: string) {
+  selectedStageId.value = id
+  allFilesMenuOpen.value = false
+  const node = wfState.value?.nodes.find(n => n.id === id)
+  if (node) {
+    openBrowser(projectId.value, project.value?.project?.directory || project.value?.directory || null, node.outputs || [])
+  }
+}
+
+const allFilesMenuOpen = ref(false)
+const logsDrawerOpen = ref(false)
+const allDagFileGroups = computed(() =>
+  (wfState.value?.nodes || [])
+    .filter((n) => (n.outputs?.length || 0) > 0)
+    .map((n) => ({
+      id: n.id,
+      label: n.label,
+      status: n.status,
+      files: n.outputs || [],
+    })),
+)
+const allDagFiles = computed(() => {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const g of allDagFileGroups.value) {
+    for (const f of g.files) {
+      if (!seen.has(f)) {
+        seen.add(f)
+        out.push(f)
+      }
+    }
+  }
+  return out
+})
+
+function openAllFilesSidebar() {
+  allFilesMenuOpen.value = false
+  selectedStageId.value = null
+  openBrowser(projectId.value, project.value?.project?.directory || project.value?.directory || null, allDagFiles.value)
+}
+
+function openFileFromAllMenu(nodeId: string, filePath: string) {
+  allFilesMenuOpen.value = false
+  selectedStageId.value = nodeId
+  openBrowser(projectId.value, project.value?.project?.directory || project.value?.directory || null, allDagFiles.value)
+  fileViewer.browserSelectedPath = filePath
+  openViewer(filePath, allDagFiles.value)
+}
+
+function openLogsDrawer() {
+  allFilesMenuOpen.value = false
+  logsDrawerOpen.value = !logsDrawerOpen.value
+  if (logsDrawerOpen.value) {
+    scrollLogs()
+  }
+}
+
+watch(
+  () => fileViewer.browserOpen || fileViewer.viewerOpen,
+  (open) => {
+    if (import.meta.client) {
+      document.body.style.overflow = open ? 'hidden' : ''
+    }
+  },
 )
 
 function buildFallbackStats(wf: WorkflowState): ProjectStats {
@@ -191,6 +268,9 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   destroyed = true
+  if (import.meta.client) {
+    document.body.style.overflow = ''
+  }
   if (reconnectTimer) clearTimeout(reconnectTimer)
   if (ws) {
     ws.onclose = null
@@ -254,87 +334,6 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
   return 'neutral'
 }
 
-function getFileKind(path: string): 'fastq' | 'bam' | 'pdf' | 'html' | 'table' | 'download' {
-  const low = path.toLowerCase()
-  if (low.endsWith('.fastq.gz') || low.endsWith('.fastq') || low.endsWith('.fq.gz') || low.endsWith('.fq')) return 'fastq'
-  if (low.endsWith('.bam')) return 'bam'
-  if (low.endsWith('.pdf')) return 'pdf'
-  if (low.endsWith('.html')) return 'html'
-  if (low.endsWith('.csv') || low.endsWith('.tsv') || low.endsWith('.vcf') || low.endsWith('.vcf.gz') || low.endsWith('.bed')) return 'table'
-  return 'download'
-}
-
-function onNodeSelect(id: string) {
-  selectedStageId.value = id
-  const node = wfState.value?.nodes.find(n => n.id === id)
-  if (node) {
-    sidePanelFiles.value = node.outputs || []
-    sidePanelOpen.value = true
-    sidePanelPreviewPath.value = null
-    sidePanelTableQuery.value = ''
-    sidePanelTableCols.value = []
-    sidePanelTableRows.value = []
-    sidePanelFolderError.value = null
-  }
-}
-
-async function loadSidePanelTable() {
-  if (!sidePanelPreviewPath.value || sidePanelFileKind.value !== 'table') return
-  sidePanelTableLoading.value = true
-  try {
-    const data = await apiFetch<{ columns: string[]; rows: Record<string, string>[] }>(
-      `/projects/${projectId.value}/preview/table`,
-      { query: { path: sidePanelPreviewPath.value, limit: 200, q: sidePanelTableQuery.value } },
-    )
-    sidePanelTableCols.value = data.columns
-    sidePanelTableRows.value = data.rows
-  } finally {
-    sidePanelTableLoading.value = false
-  }
-}
-
-function previewInPanel(path: string) {
-  sidePanelPreviewPath.value = path
-  sidePanelFileKind.value = getFileKind(path)
-  if (sidePanelFileKind.value === 'table') {
-    loadSidePanelTable()
-  }
-}
-
-async function openSidePanelFolder() {
-  if (!sidePanelPreviewPath.value || !project.value?.project?.directory) return
-  sidePanelFolderError.value = null
-  const tauri = (window as any).__TAURI__
-  if (tauri?.core?.invoke) {
-    try {
-      await tauri.core.invoke('open_file_location', {
-        projectDir: project.value.project.directory,
-        relPath: sidePanelPreviewPath.value,
-      })
-    } catch (e: any) {
-      const msg = e?.message || String(e)
-      console.error('open_file_location failed:', msg)
-      sidePanelFolderError.value = msg
-    }
-  }
-}
-
-const isDesktopApp = computed(() => import.meta.client && Boolean((window as any).__TAURI__?.core?.invoke))
-
-const sidePanelFileUrl = computed(() => {
-  if (!sidePanelPreviewPath.value) return ''
-  return `${useApiBase()}/projects/${projectId.value}/files/${sidePanelPreviewPath.value}`
-})
-
-function closeSidePanel() {
-  sidePanelOpen.value = false
-  sidePanelPreviewPath.value = null
-  sidePanelTableCols.value = []
-  sidePanelTableRows.value = []
-  sidePanelTableQuery.value = ''
-  sidePanelFolderError.value = null
-}
-
 onMounted(() => {
   window.addEventListener('keydown', onEsc)
 })
@@ -342,7 +341,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onEsc)
 })
 function onEsc(e: KeyboardEvent) {
-  if (e.key === 'Escape') closeSidePanel()
+  if (e.key === 'Escape') closeAll()
 }
 </script>
 
@@ -358,9 +357,12 @@ function onEsc(e: KeyboardEvent) {
           <UBadge :color="statusColor(project?.status)" variant="subtle">
             {{ project?.status || 'loading' }}
           </UBadge>
-          <UBadge :color="wsConnected ? 'success' : 'neutral'" variant="subtle" size="xs">
-            {{ wsConnected ? 'WS Live' : 'Reconnecting...' }}
-          </UBadge>
+          <span
+            class="inline-block h-2.5 w-2.5 rounded-full transition-colors"
+            :class="wsConnected ? 'bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.18)]' : 'bg-slate-400 dark:bg-slate-600 animate-pulse'"
+            :title="wsConnected ? 'Live stream connected' : 'Reconnecting...'"
+            aria-label="Live stream status"
+          />
         </div>
         <div v-if="wfState" class="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-500">
           <span>{{ wfState.analysis_mode }}</span>
@@ -461,10 +463,9 @@ function onEsc(e: KeyboardEvent) {
       />
     </ClientOnly>
 
-    <!-- GitHub Actions-Style Drill-Down: Stage Outputs + Live Console Logs -->
-    <div v-if="selectedNode" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <!-- Left: Sub-items & Unlocked Files -->
-      <UCard class="lg:col-span-5">
+    <!-- Stage Outputs & Items -->
+    <div v-if="selectedNode">
+      <UCard>
         <template #header>
           <div class="flex items-center justify-between gap-2">
             <div>
@@ -509,7 +510,7 @@ function onEsc(e: KeyboardEvent) {
                 :key="f"
                 type="button"
                 class="w-full flex items-center justify-between gap-2 rounded-[14px] border border-slate-200/85 dark:border-slate-800 px-3.5 py-2.5 text-left text-xs font-mono hover:border-indigo-400 hover:bg-indigo-50/45 dark:hover:bg-indigo-950/30 transition cursor-pointer"
-                @click="onNodeSelect(selectedNode.id); previewInPanel(f)"
+                @click="onNodeSelect(selectedNode.id); openViewer(f, selectedNode.outputs || [])"
               >
                 <span class="truncate text-slate-800 dark:text-slate-100">{{ f }}</span>
                 <UBadge :color="getFileKind(f) === 'table' ? 'primary' : getFileKind(f) === 'fastq' ? 'success' : getFileKind(f) === 'bam' ? 'info' : getFileKind(f) === 'html' ? 'purple' : 'neutral'" variant="soft" size="xs">{{ getFileKind(f).toUpperCase() }}</UBadge>
@@ -521,21 +522,89 @@ function onEsc(e: KeyboardEvent) {
           </div>
         </div>
       </UCard>
+    </div>
 
-      <!-- Right: GitHub Actions Live Console Log -->
-      <UCard class="lg:col-span-7">
-        <template #header>
-          <div class="flex flex-wrap items-center justify-between gap-2">
+    <!-- Sticky Edge Buttons: All Files + Snakemake Logs -->
+    <Teleport to="body">
+      <div v-if="wfState && !fileViewer.browserOpen && !fileViewer.viewerOpen" class="fixed right-0 top-1/2 -translate-y-1/2 z-40 flex items-center">
+        <!-- Click-away backdrop when either popup is open -->
+        <div v-if="allFilesMenuOpen || logsDrawerOpen" class="fixed inset-0 z-30" @click="allFilesMenuOpen = false; logsDrawerOpen = false" />
+
+        <!-- Files Popup Menu (grouped by DAG element) -->
+        <div
+          v-if="allFilesMenuOpen"
+          class="relative z-40 mr-2 w-[340px] max-w-[85vw] max-h-[70vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
+        >
+          <div class="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
+            <div class="flex items-center gap-2 min-w-0">
+              <UIcon name="i-lucide-files" class="h-4 w-4 text-indigo-500 shrink-0" />
+              <span class="text-xs font-semibold text-slate-900 dark:text-white">All Pipeline Files</span>
+              <span class="text-[11px] font-mono text-slate-500">({{ allDagFiles.length }})</span>
+            </div>
+            <UButton
+              v-if="allDagFiles.length"
+              size="xs"
+              color="primary"
+              variant="soft"
+              @click="openAllFilesSidebar"
+              class="btn-press-bounce"
+            >
+              Open All
+            </UButton>
+          </div>
+
+          <div class="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5">
+            <div v-if="!allDagFileGroups.length" class="py-8 text-center text-xs text-slate-500">
+              No unlocked files yet.
+            </div>
+            <div
+              v-for="group in allDagFileGroups"
+              :key="group.id"
+              class="rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden"
+            >
+              <button
+                type="button"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 bg-slate-50/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-left cursor-pointer"
+                @click="onNodeSelect(group.id)"
+              >
+                <span class="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">{{ group.label }}</span>
+                <span class="text-[11px] font-mono text-slate-500 bg-white dark:bg-slate-800 px-1.5 py-0.5 rounded-full border border-slate-200/70 dark:border-slate-700 shrink-0">
+                  {{ group.files.length }}
+                </span>
+              </button>
+              <div class="divide-y divide-slate-100 dark:divide-slate-800/70">
+                <button
+                  v-for="f in group.files"
+                  :key="f"
+                  type="button"
+                  class="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 transition-colors cursor-pointer"
+                  @click="openFileFromAllMenu(group.id, f)"
+                >
+                  <span class="truncate font-mono text-[11px] text-slate-700 dark:text-slate-300">{{ f.split('/').pop() || f }}</span>
+                  <UIcon name="i-lucide-chevron-right" class="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Snakemake Real-Time Logs Popup Box -->
+        <div
+          v-if="logsDrawerOpen"
+          class="relative z-40 mr-2 w-[540px] max-w-[85vw] h-[420px] max-h-[70vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
+        >
+          <div class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
             <div class="flex items-center gap-2">
-              <span class="font-semibold text-sm">Live Console Log</span>
-              <div class="inline-flex rounded-md border border-slate-200 dark:border-slate-700 p-0.5">
+              <UIcon name="i-lucide-terminal" class="h-4 w-4 text-emerald-500 shrink-0" />
+              <span class="text-xs font-semibold text-slate-900 dark:text-white">Snakemake Logs</span>
+              <div class="inline-flex rounded-md border border-slate-200 dark:border-slate-700 p-0.5 ml-1">
                 <UButton
                   size="xs"
                   :variant="logScope === 'stage' ? 'solid' : 'ghost'"
                   :color="logScope === 'stage' ? 'primary' : 'neutral'"
                   @click="logScope = 'stage'"
                 >
-                  {{ selectedNode.label }}
+                  {{ selectedNode?.label || 'Stage' }}
                 </UButton>
                 <UButton
                   size="xs"
@@ -543,125 +612,364 @@ function onEsc(e: KeyboardEvent) {
                   :color="logScope === 'all' ? 'primary' : 'neutral'"
                   @click="logScope = 'all'"
                 >
-                  All Logs
+                  All
                 </UButton>
               </div>
             </div>
-            <UButton size="xs" variant="ghost" color="neutral" @click="autoScroll = !autoScroll">
-              Auto-scroll: {{ autoScroll ? 'On' : 'Off' }}
-            </UButton>
+            <div class="flex items-center gap-1">
+              <UButton size="xs" variant="ghost" color="neutral" @click="autoScroll = !autoScroll" class="btn-press-bounce">
+                Auto: {{ autoScroll ? 'On' : 'Off' }}
+              </UButton>
+              <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-x" @click="logsDrawerOpen = false" class="btn-press-bounce" />
+            </div>
           </div>
-        </template>
 
-        <div
-          ref="logBox"
-          class="h-[420px] overflow-y-auto rounded-lg bg-slate-950 text-slate-100 p-3.5 font-mono text-xs leading-relaxed"
-        >
-          <div v-if="!logLines.length" class="text-slate-500">Waiting for log output...</div>
-          <div v-for="(line, i) in logLines" :key="i" class="whitespace-pre-wrap break-all">
-            <span class="select-none text-slate-600 mr-3">{{ String(i + 1).padStart(4, ' ') }}</span>{{ line }}
+          <div
+            ref="logBox"
+            class="flex-1 min-h-0 overflow-y-auto bg-slate-950 text-slate-100 p-3 font-mono text-xs leading-relaxed"
+          >
+            <div v-if="!logLines.length" class="text-slate-500">Waiting for log output...</div>
+            <div v-for="(line, i) in logLines" :key="i" class="whitespace-pre-wrap break-all">
+              <span class="select-none text-slate-600 mr-3">{{ String(i + 1).padStart(4, ' ') }}</span>{{ line }}
+            </div>
           </div>
         </div>
-      </UCard>
-    </div>
 
-    <!-- Side Panel for Node Outputs (Teleport to body for overlay) -->
+        <!-- Stacked Equal-Height Edge Trigger Buttons -->
+        <div class="relative z-40 flex flex-col items-end gap-2">
+          <button
+            type="button"
+            class="w-10 h-28 flex flex-col items-center justify-between rounded-l-xl border border-r-0 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-3 shadow-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer btn-press-bounce"
+            title="Browse all available pipeline files"
+            @click="logsDrawerOpen = false; allFilesMenuOpen = !allFilesMenuOpen"
+          >
+            <UIcon name="i-lucide-folder-tree" class="h-4 w-4 text-indigo-500 shrink-0" />
+            <span class="text-[11px] font-semibold [writing-mode:vertical-rl] rotate-180 tracking-wide">Files</span>
+            <span class="h-4 min-w-5 flex items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 px-1 text-[10px] font-mono font-semibold">
+              {{ allDagFiles.length }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="w-10 h-28 flex flex-col items-center justify-between rounded-l-xl border border-r-0 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-3 shadow-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer btn-press-bounce"
+            title="View real-time Snakemake console logs"
+            @click="openLogsDrawer"
+          >
+            <UIcon name="i-lucide-terminal" class="h-4 w-4 text-emerald-500 shrink-0" />
+            <span class="text-[11px] font-semibold [writing-mode:vertical-rl] rotate-180 tracking-wide">Logs</span>
+            <span class="h-4 flex items-center justify-center">
+              <span
+                class="h-2.5 w-2.5 rounded-full"
+                :class="project?.status === 'running' || project?.status === 'queued' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300 dark:bg-slate-600'"
+              />
+            </span>
+          </button>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- File Browser Drawer (View 1) - Right-aligned slide-over -->
     <Teleport to="body">
-      <div v-if="sidePanelOpen" class="fixed inset-0 z-50" @click.self="closeSidePanel">
+      <div v-if="fileViewer.browserOpen && !fileViewer.viewerOpen" class="fixed inset-0 z-50" @click.self="closeBrowser">
         <!-- Backdrop -->
-        <div class="absolute inset-0 bg-slate-950/30 backdrop-blur-md" />
-        <!-- Panel -->
-        <div class="absolute right-0 top-0 h-full w-[60vw] max-w-[60vw] bg-white dark:bg-slate-950 shadow-2xl flex flex-col">
-          <!-- Header -->
-          <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
-            <div class="flex items-center gap-3">
-              <UIcon :name="sidePanelFileKind === 'table' ? 'i-lucide-table' : sidePanelFileKind === 'fastq' ? 'i-lucide-file-text' : sidePanelFileKind === 'bam' ? 'i-lucide-file-code' : sidePanelFileKind === 'html' ? 'i-lucide-file-code-2' : 'i-lucide-file'" class="h-5 w-5 text-indigo-500" />
-              <div>
-                <div class="font-semibold text-slate-900 dark:text-white truncate">{{ selectedNode?.label || 'Outputs' }}</div>
-                <div class="text-xs text-slate-500 font-mono">{{ sidePanelFiles?.length || 0 }} files</div>
+        <div class="absolute inset-0 bg-slate-950/30 backdrop-blur-sm" @click="closeBrowser" />
+        <!-- Drawer Shell -->
+        <div
+          class="absolute right-0 top-0 bottom-0 h-full overflow-hidden w-full max-w-[58vw] min-w-[680px] bg-white dark:bg-slate-950 shadow-2xl flex flex-col"
+          :class="{ 'w-full max-w-full min-w-0': fileViewer.viewerFullscreen }"
+        >
+          <!-- View 1: Node File Browser Header -->
+          <div class="shrink-0 z-10 flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
+            <div class="flex items-center gap-3 min-w-0">
+              <UIcon name="i-lucide-folder-tree" class="h-5 w-5 text-indigo-500 flex-shrink-0" />
+              <div class="min-w-0">
+                <div class="font-semibold text-slate-900 dark:text-white truncate">{{ selectedStageId ? (selectedNode?.label || 'Node Outputs') : 'All Pipeline Outputs' }}</div>
+                <div class="text-xs text-slate-500 font-mono">{{ fileViewer.browserFiles.length }} files</div>
               </div>
             </div>
-            <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-x" @click="closeSidePanel" class="btn-press-bounce" />
+            <div class="flex items-center gap-2">
+              <UButton v-if="fileViewer.viewerFullscreen" size="xs" variant="ghost" color="neutral" icon="i-lucide-minimize-2" @click="toggleFullscreen" class="btn-press-bounce" />
+              <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-x" @click="closeAll" class="btn-press-bounce" />
+            </div>
           </div>
 
-          <!-- Content -->
-          <div class="flex-1 overflow-hidden flex flex-col">
-            <!-- File List -->
-            <div class="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-1.5">
-              <div v-if="sidePanelFolderError" class="text-xs text-amber-600 dark:text-amber-400 p-2 rounded bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
-                {{ sidePanelFolderError }}
+          <!-- View 1 Content -->
+          <div class="flex-1 min-h-0 overflow-hidden flex flex-col">
+            <!-- Filter Toolbar -->
+            <div class="shrink-0 flex flex-wrap items-center gap-2 px-4 py-2.5 border-b border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-950">
+              <div class="relative flex-1 min-w-[200px] max-w-[300px]">
+                <UIcon name="i-lucide-search" class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  v-model="fileViewer.browserFilter"
+                  placeholder="Filter files..."
+                  class="w-full pl-9 pr-3 py-1.5 text-sm rounded-[10px] border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                />
               </div>
-              <div v-if="sidePanelTableLoading" class="text-xs text-slate-500 text-center py-4">Loading table preview...</div>
-              <button
-                v-for="f in sidePanelFiles"
-                :key="f"
-                type="button"
-                class="w-full flex items-center justify-between gap-2 rounded-[12px] border border-slate-200/85 dark:border-slate-800 px-3 py-2 text-left text-xs font-mono hover:border-indigo-400 hover:bg-indigo-50/45 dark:hover:bg-indigo-950/30 transition cursor-pointer"
-                @click="previewInPanel(f)"
+              <select
+                v-model="fileViewer.browserFilterKind"
+                aria-label="Filter file type"
+                class="w-[150px] px-3 py-1.5 text-sm rounded-[10px] border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
               >
-                <span class="truncate text-slate-800 dark:text-slate-100">{{ f }}</span>
-                <UBadge :color="getFileKind(f) === 'table' ? 'primary' : getFileKind(f) === 'fastq' ? 'success' : getFileKind(f) === 'bam' ? 'info' : getFileKind(f) === 'html' ? 'purple' : 'neutral'" variant="soft" size="xs">{{ getFileKind(f).toUpperCase() }}</UBadge>
-              </button>
-              <div v-if="!sidePanelFiles?.length && !sidePanelFolderError" class="text-xs text-slate-500 py-4 text-center">No files found</div>
+                <option value="all">All Types</option>
+                <option value="fastq">FASTQ</option>
+                <option value="bam">BAM</option>
+                <option value="table">Tables</option>
+                <option value="html">HTML</option>
+                <option value="pdf">PDF</option>
+                <option value="other">Other</option>
+              </select>
             </div>
 
-            <!-- Preview Area -->
-            <div v-if="sidePanelPreviewPath" class="border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50">
-              <div class="flex items-center justify-between px-3 py-2 border-b border-slate-200 dark:border-slate-800">
-                <div class="flex items-center gap-2 text-xs">
-                  <UIcon :name="sidePanelFileKind === 'table' ? 'i-lucide-table' : sidePanelFileKind === 'fastq' ? 'i-lucide-file-text' : sidePanelFileKind === 'bam' ? 'i-lucide-file-code' : sidePanelFileKind === 'html' ? 'i-lucide-file-code-2' : 'i-lucide-file'" class="h-4 w-4 text-slate-500" />
-                  <span class="font-mono text-slate-700 dark:text-slate-300 truncate max-w-[200px]">{{ sidePanelPreviewPath }}</span>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  <UButton v-if="isDesktopApp" size="xs" variant="outline" color="neutral" icon="i-lucide-folder-open" @click="openSidePanelFolder" class="h-7 px-2 btn-press-bounce" />
-                  <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-x" @click="sidePanelPreviewPath = null" class="h-7 px-2 btn-press-bounce" />
-                </div>
+            <!-- File List (Scrollable) -->
+            <div class="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-3">
+              <div v-if="fileViewer.browserFiles.length === 0" class="text-center py-12 text-slate-500">
+                <UIcon name="i-lucide-folder-open" class="h-12 w-12 mx-auto mb-3 text-slate-300 dark:text-slate-600" />
+                <p>No output files found for this node.</p>
               </div>
-              <div class="p-3 overflow-auto flex-1 min-h-[200px] max-h-[400px]">
-                <!-- FASTQ Preview -->
-                <FastqViewer v-if="sidePanelFileKind === 'fastq'" :project-id="projectId" :project-dir="project?.project?.directory || project?.directory" :path="sidePanelPreviewPath" :lines="100" />
-                <!-- BAM Preview -->
-                <BamViewer v-if="sidePanelFileKind === 'bam'" :project-id="projectId" :project-dir="project?.project?.directory || project?.directory" :path="sidePanelPreviewPath" :lines="100" />
-                <!-- Table Preview -->
-                <div v-if="sidePanelFileKind === 'table'">
-                  <div v-if="sidePanelTableLoading" class="flex items-center justify-center h-64 text-slate-500">Loading...</div>
-                  <div v-else-if="sidePanelTableCols.length && sidePanelTableRows.length" class="overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
-                    <table class="w-full text-xs font-mono">
-                      <thead class="sticky top-0 bg-slate-100 dark:bg-slate-800">
-                        <tr>
-                          <th v-for="col in sidePanelTableCols" :key="col" class="px-2 py-1 text-left font-semibold text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">{{ col }}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr v-for="(row, ri) in sidePanelTableRows" :key="ri" :class="ri % 2 === 0 ? 'bg-white dark:bg-slate-950' : 'bg-slate-50 dark:bg-slate-900'">
-                          <td v-for="(cell, ci) in row" :key="ci" class="px-2 py-1 border-b border-slate-100 dark:border-slate-800 text-slate-800 dark:text-slate-200">{{ cell }}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                    <div class="px-3 py-2 text-xs text-slate-500 border-t border-slate-200 dark:border-slate-700">
-                      Showing {{ sidePanelTableRows.length }} of {{ sidePanelTableQuery?.total_rows || sidePanelTableRows.length }} rows
+              <template v-else-if="filteredGroups().length > 0">
+                <div v-for="group in filteredGroups()" :key="group.kind" class="border border-slate-200/80 dark:border-slate-800 rounded-[16px] overflow-hidden bg-white/50 dark:bg-slate-900/50">
+                  <!-- Collapsible Group Header -->
+                  <button
+                    type="button"
+                    class="w-full flex items-center justify-between gap-3 px-4 py-3 bg-slate-50/50 dark:bg-slate-900/50 hover:bg-slate-100/50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                    @click="toggleGroup(group.kind)"
+                  >
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <UIcon
+                        :name="isGroupExpanded(group.kind) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                        class="h-4 w-4 text-slate-500 flex-shrink-0 transition-transform duration-200"
+                      />
+                      <UIcon
+                        :name="group.kind === 'fastq' ? 'i-lucide-file-text' : group.kind === 'bam' ? 'i-lucide-file-code' : group.kind === 'table' ? 'i-lucide-table' : group.kind === 'html' ? 'i-lucide-file-code-2' : group.kind === 'pdf' ? 'i-lucide-file-type' : 'i-lucide-file'"
+                        class="h-5 w-5 text-indigo-500 flex-shrink-0"
+                      />
+                      <span class="font-semibold text-slate-900 dark:text-white truncate">{{ group.label }}</span>
+                      <span class="text-xs font-mono text-slate-500 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">{{ group.files.length }}</span>
                     </div>
+                  </button>
+
+                  <!-- Group Files (Collapsible) -->
+                  <div v-show="isGroupExpanded(group.kind)" class="divide-y divide-slate-200/50 dark:divide-slate-800/50">
+                    <button
+                      v-for="file in group.files"
+                      :key="file.path"
+                      type="button"
+                      class="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-indigo-50/40 dark:hover:bg-indigo-950/30 transition-colors cursor-pointer"
+                      :class="{ 'bg-indigo-50/60 dark:bg-indigo-950/40': fileViewer.browserSelectedPath === file.path }"
+                      @click="fileViewer.browserSelectedPath = file.path; openViewer(file.path, filteredGroups().flatMap(g => g.files.map(x => x.path)))"
+                    >
+                      <div class="flex items-center gap-3 min-w-0 flex-1">
+                        <UIcon
+                          :name="file.kind === 'fastq' ? 'i-lucide-file-text' : file.kind === 'bam' ? 'i-lucide-file-code' : file.kind === 'table' ? 'i-lucide-table' : file.kind === 'html' ? 'i-lucide-file-code-2' : file.kind === 'pdf' ? 'i-lucide-file-type' : 'i-lucide-file'"
+                          :class="['h-4 w-4 flex-shrink-0', file.kind === 'fastq' ? 'text-emerald-500' : file.kind === 'bam' ? 'text-sky-500' : file.kind === 'table' ? 'text-indigo-500' : file.kind === 'html' ? 'text-purple-500' : file.kind === 'pdf' ? 'text-red-500' : 'text-slate-500']"
+                        />
+                        <span class="truncate font-mono text-xs text-slate-800 dark:text-slate-100">{{ file.name }}</span>
+                      </div>
+                      <div class="flex items-center gap-2 flex-shrink-0">
+                        <UBadge :variant="fileViewer.browserSelectedPath === file.path ? 'solid' : 'soft'" :color="file.kind === 'table' ? 'primary' : file.kind === 'fastq' ? 'success' : file.kind === 'bam' ? 'info' : file.kind === 'html' ? 'purple' : file.kind === 'pdf' ? 'error' : 'neutral'" size="xs">{{ file.kind.toUpperCase() }}</UBadge>
+                        <UIcon name="i-lucide-chevron-right" class="h-4 w-4 text-slate-400" />
+                      </div>
+                    </button>
                   </div>
-                  <div v-else class="text-slate-500 text-center py-8">No data to preview</div>
                 </div>
-                <!-- HTML/PDF Preview -->
-                <iframe v-if="sidePanelFileKind === 'html'" :src="sidePanelFileUrl" class="w-full h-full min-h-[400px] border-0 rounded-lg" />
-                <div v-if="sidePanelFileKind === 'pdf'" class="flex items-center justify-center h-64 text-slate-500">
-                  <div class="text-center">
-                    <UIcon name="i-lucide-file-type" class="h-12 w-12 mx-auto mb-2 text-slate-400" />
-                    <p>PDF preview not available inline.</p>
-                    <UButton size="sm" color="primary" class="mt-2 btn-press-bounce" @click="window.open(sidePanelFileUrl, '_blank')">Open in New Tab</UButton>
-                  </div>
-                </div>
-                <!-- Other files -->
-                <div v-if="!['fastq','bam','table','html','pdf'].includes(sidePanelFileKind)" class="flex items-center justify-center h-64 text-slate-500">
-                  <div class="text-center">
-                    <UIcon name="i-lucide-file" class="h-12 w-12 mx-auto mb-2 text-slate-400" />
-                    <p>Preview not available for this file type.</p>
-                    <UButton size="sm" color="primary" class="mt-2 btn-press-bounce" @click="window.open(sidePanelFileUrl, '_blank')">Download / Open</UButton>
-                  </div>
+              </template>
+              <div v-else class="text-center py-8 text-slate-500">
+                No files match the current filter.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Full-Area File Viewer Drawer (View 2) - Replaces browser when file opened -->
+    <Teleport to="body">
+      <div v-if="fileViewer.viewerOpen" class="fixed inset-0 z-50" @click.self="closeAll">
+        <!-- Backdrop -->
+        <div class="absolute inset-0 bg-slate-950/30 backdrop-blur-sm" @click="closeAll" />
+        <!-- Viewer Shell -->
+        <div
+          class="absolute right-0 top-0 bottom-0 w-full max-w-[58vw] min-w-[680px] bg-white dark:bg-slate-950 shadow-2xl flex flex-col"
+          :class="{ 'w-full max-w-full min-w-0': fileViewer.viewerFullscreen }"
+        >
+          <!-- Sticky Top Bar -->
+          <div class="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 backdrop-blur-sm">
+            <!-- Back Button -->
+            <UButton
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              icon="i-lucide-arrow-left"
+              @click="closeViewer"
+              class="btn-press-bounce"
+            >
+              Back
+            </UButton>
+
+            <!-- Breadcrumb / File Path -->
+            <div class="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
+              <UIcon
+                :name="fileViewer.viewerKind === 'fastq' ? 'i-lucide-file-text' : fileViewer.viewerKind === 'bam' ? 'i-lucide-file-code' : fileViewer.viewerKind === 'table' ? 'i-lucide-table' : fileViewer.viewerKind === 'html' ? 'i-lucide-file-code-2' : fileViewer.viewerKind === 'pdf' ? 'i-lucide-file-type' : 'i-lucide-file'"
+                :class="['h-4 w-4 flex-shrink-0', fileViewer.viewerKind === 'fastq' ? 'text-emerald-500' : fileViewer.viewerKind === 'bam' ? 'text-sky-500' : fileViewer.viewerKind === 'table' ? 'text-indigo-500' : fileViewer.viewerKind === 'html' ? 'text-purple-500' : fileViewer.viewerKind === 'pdf' ? 'text-red-500' : 'text-slate-500']"
+              />
+              <span class="truncate font-mono text-xs text-slate-700 dark:text-slate-300 max-w-[300px]">{{ fileViewer.viewerPath }}</span>
+            </div>
+
+            <!-- File Counter + Prev/Next -->
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-slate-500 font-mono hidden sm:block">
+                {{ fileViewer.viewerHistoryIndex + 1 }} / {{ fileViewer.viewerHistory.length }}
+              </span>
+              <UButton
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                icon="i-lucide-chevron-left"
+                @click="goPrev"
+                :disabled="!canGoPrev()"
+                class="btn-press-bounce"
+              />
+              <UButton
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                icon="i-lucide-chevron-right"
+                @click="goNext"
+                :disabled="!canGoNext()"
+                class="btn-press-bounce"
+              />
+            </div>
+
+            <!-- Actions -->
+            <div class="flex items-center gap-1.5">
+              <UButton
+                v-if="fileViewer.projectDir"
+                size="xs"
+                variant="outline"
+                color="neutral"
+                icon="i-lucide-folder-open"
+                @click="openInFolder(fileViewer.viewerPath!)"
+                class="h-7 px-2 btn-press-bounce"
+              />
+              <UButton
+                size="xs"
+                variant="outline"
+                color="neutral"
+                icon="i-lucide-download"
+                @click="downloadFile(fileViewer.viewerPath!)"
+                class="h-7 px-2 btn-press-bounce"
+              />
+              <UButton
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :icon="fileViewer.viewerFullscreen ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+                @click="toggleFullscreen"
+                class="h-7 px-2 btn-press-bounce"
+              />
+              <UButton
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                icon="i-lucide-x"
+                @click="closeAll"
+                class="h-7 px-2 btn-press-bounce"
+              />
+            </div>
+          </div>
+
+          <!-- Viewer Content Area (100% remaining height/width) -->
+          <div class="flex-1 min-h-0 overflow-hidden relative">
+            <!-- Loading State -->
+            <div v-if="fileViewer.viewerLoading" class="absolute inset-0 flex items-center justify-center bg-white/80 dark:bg-slate-950/80 z-10">
+              <div class="text-center">
+                <UIcon name="i-lucide-loader-2" class="h-8 w-8 mx-auto mb-2 text-indigo-500 animate-spin" />
+                <p class="text-slate-600 dark:text-slate-400">Loading preview...</p>
+              </div>
+            </div>
+
+            <!-- Error State -->
+            <div v-else-if="fileViewer.viewerError" class="absolute inset-0 flex items-center justify-center p-6">
+              <div class="text-center max-w-md">
+                <UIcon name="i-lucide-alert-triangle" class="h-12 w-12 mx-auto mb-3 text-amber-500" />
+                <p class="text-slate-700 dark:text-slate-300">{{ fileViewer.viewerError }}</p>
+                <UButton size="sm" color="primary" class="mt-4 btn-press-bounce" @click="closeViewer">Close</UButton>
+              </div>
+            </div>
+
+            <!-- FASTQ Preview -->
+            <div v-else-if="fileViewer.viewerKind === 'fastq' && fileViewer.viewerContent" class="absolute inset-0 p-4">
+              <FastqViewer
+                :project-id="fileViewer.projectId"
+                :project-dir="fileViewer.projectDir"
+                :path="fileViewer.viewerPath!"
+                :lines="100"
+                class="h-full w-full"
+              />
+            </div>
+
+            <!-- BAM Preview -->
+            <div v-else-if="fileViewer.viewerKind === 'bam' && fileViewer.viewerContent" class="absolute inset-0 p-4">
+              <BamViewer
+                :project-id="fileViewer.projectId"
+                :project-dir="fileViewer.projectDir"
+                :path="fileViewer.viewerPath!"
+                :lines="100"
+                class="h-full w-full"
+              />
+            </div>
+
+            <!-- Table Preview (CSV/TSV/VCF/BED) -->
+            <div v-else-if="fileViewer.viewerKind === 'table' && fileViewer.viewerContent" class="absolute inset-0 p-4">
+              <div class="h-full w-full overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                <table class="w-full text-xs font-mono">
+                  <thead class="sticky top-0 bg-slate-100 dark:bg-slate-800 z-10">
+                    <tr>
+                      <th v-for="col in fileViewer.viewerContent.columns" :key="col" class="px-2 py-1 text-left font-semibold text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">{{ col }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(row, ri) in fileViewer.viewerContent.rows" :key="ri" :class="ri % 2 === 0 ? 'bg-white dark:bg-slate-950' : 'bg-slate-50 dark:bg-slate-900'">
+                      <td v-for="col in fileViewer.viewerContent.columns" :key="col" class="px-2 py-1 border-b border-slate-100 dark:border-slate-800 text-slate-800 dark:text-slate-200">{{ row[col] ?? '' }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div class="sticky bottom-0 bg-white/95 dark:bg-slate-950/95 backdrop-blur-sm border-t border-slate-200 dark:border-slate-800 px-3 py-2 text-xs text-slate-500">
+                  Showing {{ fileViewer.viewerContent.rows.length }} rows
                 </div>
               </div>
+            </div>
+
+            <!-- HTML Preview -->
+            <div v-else-if="fileViewer.viewerKind === 'html' && fileViewer.viewerContent" class="absolute inset-0">
+              <iframe
+                :src="fileViewer.viewerContent.url"
+                class="w-full h-full border-0"
+              />
+            </div>
+
+            <!-- PDF Preview -->
+            <div v-else-if="fileViewer.viewerKind === 'pdf' && fileViewer.viewerContent" class="absolute inset-0">
+              <iframe
+                :src="fileViewer.viewerContent.url"
+                class="w-full h-full border-0"
+              />
+            </div>
+
+            <!-- Other Files (Download Only) -->
+            <div v-else-if="fileViewer.viewerKind === 'other' && fileViewer.viewerContent" class="absolute inset-0 flex items-center justify-center p-6">
+              <div class="text-center max-w-md">
+                <UIcon name="i-lucide-file" class="h-16 w-16 mx-auto mb-4 text-slate-400" />
+                <p class="text-slate-700 dark:text-slate-300 mb-4">Preview not available for this file type.</p>
+                <UButton size="md" color="primary" class="btn-press-bounce" @click="downloadFile(fileViewer.viewerPath!)">Open / Download</UButton>
+              </div>
+            </div>
+
+            <!-- Empty State -->
+            <div v-else class="absolute inset-0 flex items-center justify-center text-slate-500">
+              No preview available.
             </div>
           </div>
         </div>

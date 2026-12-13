@@ -1,0 +1,5 @@
+# #0013 Upload wizard template download is ambiguous, BED upload consumes space by default, FilePond tones resemble workflow choices, and verification has no preflight summary; selected Somatic rings differ and shadows should be removed.
+
+- 2026-12-13T10:45:15Z `issue`: Upload wizard template download is ambiguous, BED upload consumes space by default, FilePond tones resemble workflow choices, and verification has no preflight summary; selected Somatic rings differ and shadows should be removed. [frontend/app/pages/index.vue]
+- 2026-12-13T10:46:24Z `attempt`: Unified Somatic selection rings and removed card shadows; relocated TSV download to the Sample Sheet header, moved both upload slots to the same mint tone, made BED upload opt-in, and added parsed preflight status. Production build succeeded; public route responds. [frontend/app/pages/index.vue] (worked)
+- 2026-12-13T10:46:24Z `fix`: Wizard now clarifies sample sheet download, optional BED upload, shared distinct upload color, sample/path/mode preflight summary, and consistent no-shadow workflow rings.

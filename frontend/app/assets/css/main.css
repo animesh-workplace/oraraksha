@@ -86,6 +86,17 @@ code, pre, .font-mono {
   background: linear-gradient(155deg, #3b2c12 0%, #30240f 60%, #4a3716 100%);
 }
 
+.workflow-option:focus-visible {
+  outline: 3px solid #0f766e;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workflow-option {
+    transition: none !important;
+  }
+}
+
 /* Micro-interaction lift for cards */
 .card-lift {
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease, border-color 180ms ease;

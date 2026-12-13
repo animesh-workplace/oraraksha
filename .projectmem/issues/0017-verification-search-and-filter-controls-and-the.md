@@ -1,0 +1,5 @@
+# #0017 Verification search and filter controls and the Checks Passed block are unwanted; cap patient ID chips at three, scroll the pairing list for larger cohorts, and remove the post-upload sample summary.
+
+- 2026-12-13T13:47:18Z `issue`: Verification search and filter controls and the Checks Passed block are unwanted; cap patient ID chips at three, scroll the pairing list for larger cohorts, and remove the post-upload sample summary. [frontend/app/pages/index.vue]
+- 2026-12-13T13:49:40Z `attempt`: Removed verification search/filter and Checks Passed, limited patient chips to three, made patient cards scrollable, and removed the post-upload sample summary. Production frontend rebuilt; page and API both returned HTTP 200. [frontend/app/pages/index.vue] (worked)
+- 2026-12-13T13:49:47Z `fix`: Removed unwanted verification controls and checks summary, capped patient header tags at three, enabled scrolling for the patient pairing list, and removed the sample-upload summary message. Rebuilt the standalone frontend; shared page and API health endpoints return HTTP 200. [frontend/app/pages/index.vue]

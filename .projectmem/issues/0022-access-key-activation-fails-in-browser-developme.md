@@ -1,0 +1,5 @@
+# #0022 Access-key activation fails in browser development because the composable only calls Tauri invoke; the activation-reason textarea is not used and should be removed.
+
+- 2026-12-13T14:35:58Z `issue`: Access-key activation fails in browser development because the composable only calls Tauri invoke; the activation-reason textarea is not used and should be removed. [frontend/app/composables/useLicenseStatus.ts]
+- 2026-12-13T14:41:09Z `attempt`: Added browser-side key activation and status lookup through sanitized backend endpoints, shared status in Nuxt state so page/modal update together, and removed unused activation reason UI. Rebuilt stack; browser license status endpoint, page, and API return HTTP 200. [frontend/app/composables/useLicenseStatus.ts] (worked)
+- 2026-12-13T14:41:12Z `fix`: Browser users can activate and refresh access-key status through sanitized API endpoints without Tauri, and activation updates the shared application status. Removed the unused reason field. Rebuilt and verified the hosted browser status endpoint, page, and API return HTTP 200. [frontend/app/composables/useLicenseStatus.ts]
