@@ -1,0 +1,5 @@
+# #0003 Windows-only build failure: app.emit('license-status', ...) in cfg(windows) spawn_license_refresh requires Serialize+Clone, but LicenseStatus only derives Serialize+Debug — Linux cargo check doesn't compile cfg(windows) code so CI caught it
+
+- 2026-12-12T22:11:00Z `issue`: Windows-only build failure: app.emit('license-status', ...) in cfg(windows) spawn_license_refresh requires Serialize+Clone, but LicenseStatus only derives Serialize+Debug — Linux cargo check doesn't compile cfg(windows) code so CI caught it
+- 2026-12-12T22:14:50Z `attempt`: Added Clone to LicenseStatus derive in desktop/src-tauri/src/licensing.rs:51 (required by tauri Emitter::emit Serialize+Clone bound at main.rs:736/743). Linux cargo check passes; all fields are Clone (String/Option<i64>/Option<String>) so the Windows compile error E0277 is mechanically resolved. Verified in CI. [desktop/src-tauri/src/licensing.rs:51] (worked)
+- 2026-12-12T22:27:31Z `fix`: LicenseStatus derive(Clone) fix verified: v0.3.0-dev.1 Windows CI build succeeded and published OraRaksha_0.3.0_x64-setup.exe (162 MB pre-release). Root cause was cfg(windows)-only emit path invisible to Linux cargo check.

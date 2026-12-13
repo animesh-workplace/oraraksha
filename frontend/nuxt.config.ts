@@ -57,10 +57,18 @@ export default defineNuxtConfig({
     baseURL: process.env.NUXT_APP_BASE_URL || '/',
     head: {
       htmlAttrs: { lang: 'en' },
-      title: 'OraRaksha — Standalone Sequencing & Variant Explorer',
+      title: 'OraRaksha — Oral Cancer Sequencing & Variant Explorer | BRIC-NIBMG',
       meta: [
         { charset: 'utf-8' },
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+        {
+          name: 'description',
+          content:
+            'OraRaksha is an oral cancer whole-exome and genome sequencing pipeline and variant explorer developed at BRIC-NIBMG.',
+        },
+        { property: 'og:site_name', content: 'OraRaksha | BRIC-NIBMG' },
+        { property: 'og:type', content: 'website' },
+        { name: 'twitter:card', content: 'summary' },
       ],
       link: [
         {
