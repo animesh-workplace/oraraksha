@@ -159,7 +159,7 @@
     }
     pre {
       margin: 12px 0 0;
-      height: 160px;
+      height: 260px;
       overflow-y: auto;
       background: #0f172a;
       color: #e2e8f0;
@@ -252,6 +252,7 @@
     <div class="actions">
       <div class="link-group">
         <button id="toggle-logs" class="toggle-logs" type="button">Show technical logs</button>
+        <button id="copy-logs" class="toggle-logs" type="button">Copy logs</button>
         <button id="change-install" class="toggle-logs" type="button">Change install folder</button>
         <button id="change-res" class="toggle-logs" type="button" style="display:none">Custom resources folder</button>
         <button id="backup-db" class="toggle-logs" type="button">Backup database</button>
@@ -267,6 +268,7 @@
     const errBox = document.getElementById('err');
     const retryBtn = document.getElementById('retry');
     const toggleBtn = document.getElementById('toggle-logs');
+    const copyLogsBtn = document.getElementById('copy-logs');
     const changeInstallBtn = document.getElementById('change-install');
     const changeResBtn = document.getElementById('change-res');
     const backupDbBtn = document.getElementById('backup-db');
@@ -290,6 +292,17 @@
       logsVisible = !logsVisible;
       logs.style.display = logsVisible ? 'block' : 'none';
       toggleBtn.textContent = logsVisible ? 'Hide technical logs' : 'Show technical logs';
+    });
+
+    copyLogsBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(logs.textContent || '');
+        const prev = copyLogsBtn.textContent;
+        copyLogsBtn.textContent = 'Copied!';
+        setTimeout(() => { copyLogsBtn.textContent = prev; }, 1500);
+      } catch (e) {
+        showError('Copy failed: ' + String(e));
+      }
     });
 
     function appendLog(line) {
@@ -539,6 +552,10 @@
           const p = ev.payload;
           setStep(p.step, p.state, p.detail);
         });
+        const history = await window.__TAURI__.core.invoke('get_bootstrap_logs');
+        if (Array.isArray(history) && history.length && !logs.textContent) {
+          for (const line of history) appendLog(line);
+        }
       } catch (e) {
         appendLog('Event listener warning: ' + String(e));
       }
