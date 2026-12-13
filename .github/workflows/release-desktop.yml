@@ -78,3 +78,78 @@ jobs:
           releaseBody: "DEV build for manual testing (points at the dev server 10.10.6.80). Requires an access key. Bundles the WSL2 runtime and rclone, and mounts reference data read-only from the RustFS bucket."
           releaseDraft: false
           prerelease: true
+
+  build-tauri-linux:
+    needs: [build-tauri]
+    runs-on: ubuntu-latest
+    env:
+      ORARAKSHA_ENV: local
+      ORARAKSHA_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Tauri Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libgtk-3-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install desktop CLI dependencies & generate OS icons
+        working-directory: desktop
+        run: |
+          npm install
+          npx tauri icon app-icon.png
+
+      - name: Build Linux AppImage & deb and attach to pre-release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop
+          args: --bundles appimage,deb
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
+          releaseName: "OraRaksha DEV ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
+          releaseBody: "DEV build for manual testing (points at the dev server 10.10.6.80). Requires an access key. Bundles the WSL2 runtime and rclone, and mounts reference data read-only from the RustFS bucket."
+          releaseDraft: false
+          prerelease: true
+
+  build-tauri-macos:
+    needs: [build-tauri]
+    runs-on: macos-latest
+    env:
+      ORARAKSHA_ENV: local
+      ORARAKSHA_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install desktop CLI dependencies & generate OS icons
+        working-directory: desktop
+        run: |
+          npm install
+          npx tauri icon app-icon.png
+
+      - name: Build macOS dmg and attach to pre-release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop
+          args: --bundles dmg
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
+          releaseName: "OraRaksha DEV ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
+          releaseBody: "DEV build for manual testing (points at the dev server 10.10.6.80). Requires an access key. Bundles the WSL2 runtime and rclone, and mounts reference data read-only from the RustFS bucket."
+          releaseDraft: false
+          prerelease: true
