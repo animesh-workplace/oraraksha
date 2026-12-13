@@ -266,18 +266,19 @@ export function useFileViewer() {
   }
 
   async function openInFolder(path: string) {
-    if (!state.projectDir) return
     const tauri = (window as any).__TAURI__
     if (tauri?.core?.invoke) {
       try {
         await tauri.core.invoke('open_file_location', {
-          projectDir: state.projectDir,
+          projectDir: state.projectDir || '',
           relPath: path,
         })
       } catch (e: any) {
         console.error('open_file_location failed:', e?.message || e)
       }
+      return
     }
+    await downloadFile(path)
   }
 
   return {

@@ -33,25 +33,25 @@ Replace this placeholder with a concise description of what this project does, w
 - Access-key administration lives in a separate Nuxt app (admin-frontend/ at /oraraksha/admin/ on port 8005) rather than inside frontend/. Even when AUTH_DISABLED=true in standalone/dev mode, /admin/keys endpoints require a valid env-admin bearer token (credentials loaded via .env.admin to avoid... [backend/app/api/admin.py]
 
 ## Notes
-- Detailed live installation logs: stream stdout/stderr on both \r and \n with ANSI/NUL stripping, pass -v to pixi install, stream mount script output, persist install.log, buffer logs via get_bootstrap_logs, and add Copy logs button in desktop/ui/index.html. [desktop/src-tauri/src/main.rs]
-- New feature: feat(desktop): stream full Pixi, WSL, and mount logs live to technical logs panel [desktop/src-tauri/src/main.rs]
-- Commit 14d1c74: feat(desktop): stream full Pixi, WSL, and mount logs live to technical logs panel (files: desktop/src-tauri/src/main.rs,desktop/ui/index.html)
-- Commit 31d0a48: ci: pause automatic GHCR image builds until Linux/Mac phase (files: .github/workflows/release-images.yml)
 - Fixed DAG node-click file viewer drawer: removed stale fileViewer.state.* template refs (fileViewer is already reactive state), destructured filteredGroups, changed fixed inset-y-0 right-0 to fixed inset-0 so backdrop/drawer renders, opened drawer even for 0-output nodes, fixed USelect... [frontend/app/pages/projects/[id]/index.vue]
 - Completed project page UX polish: sticky equal-height Files & Logs edge tabs, grouped All-Files popup + full-list Prev/Next + backdrop closeAll, compact scrollable Snakemake logs popup, green WS dot indicator, always-visible clickable navbar license indicator + modal summary, and... [frontend/app/pages/projects/[id]/index.vue]
 - Commit 9d723bd: feat(ui,admin): separate admin portal, navbar license indicator, sticky Files & Logs popups, and Windows debug guide (v0.3.0-dev.3) (files...
 - Commit 5400092: desktop: register custom commands in Tauri ACL for local webview (files: desktop/src-tauri/build.rs,desktop/src-tauri/capabilities/default.json,desktop/src-tauri/gen/schemas/acl-manifests.json,desktop/src-tauri/gen/schemas/capabilities.json,desktop/src-tauri/gen/schemas/desktop-sc...
 - Commit 6094513: fix(desktop,frontend): show verify errors on step 2 and run Celery with --pool=solo (files: deploy/desktop/oraraksha-start.sh,frontend/app/pages/index.vue)
 - Added navbar version tag badge (config.public.appVersion) wired from github.ref_name via Dockerfile.wsl ORARAKSHA_VERSION and main.rs ORARAKSHA_TAG so existing WSL2 distros also auto-extract app code on every new tag
+- New feature: feat(frontend,desktop): display release tag version in navbar and auto-upgrade WSL2 by tag [desktop/src-tauri/src/main.rs]
+- Commit ac565a5: feat(frontend,desktop): display release tag version in navbar and auto-upgrade WSL2 by tag (files: .github/workflows/release-desktop.yml,deploy/desktop/Dockerfile.wsl,desktop/src-tauri/src/main.rs,frontend/app/layouts/default.vue,frontend/nuxt.config.ts)
+- UI polish on results page: removed logScope stage/all switcher (always all logs), made Files/Logs edge dock draggable across viewport with edge-snap + localStorage persistence, and added skeleton loaders for initial DAG/telemetry loading
+- Replaced Download button in results file viewer with Open Folder (openInFolder); moved oraraksha-wsl-rootfs.tar.gz to tauri.windows.conf.json and added Linux (AppImage/deb) + macOS (dmg) build jobs to release-desktop.yml
 
 ## Key files
 - `frontend/app/pages/index.vue`
-- `desktop/src-tauri/tauri.conf.json`
 - `desktop/src-tauri/src/main.rs`
+- `desktop/src-tauri/tauri.conf.json`
 - `deploy/standalone/compose.yml`
 - `desktop/src-tauri/Cargo.lock`
-- `desktop/package.json`
 - `desktop/src-tauri/Cargo.toml`
+- `desktop/package.json`
 - `deploy/desktop/oraraksha-start.sh`
 - `deploy/standalone/compose.dev.yml`
 - `desktop/ui/index.html`
@@ -60,11 +60,11 @@ Replace this placeholder with a concise description of what this project does, w
 - `desktop/src-tauri/capabilities/default.json`
 - `frontend/app/composables/useLicenseStatus.ts`
 - `data/db/standalone.db`
+- `.github/workflows/release-desktop.yml`
+- `frontend/nuxt.config.ts`
 - `main.rs`
 - `//127.0.0.1`
 - `oraraksha-start.sh`
-- `frontend/app/pages/projects/[id]/index.vue`
-- `backend/app/api/admin.py`
 
 ## Open questions
 - None logged yet.

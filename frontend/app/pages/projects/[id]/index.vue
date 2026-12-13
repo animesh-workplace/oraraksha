@@ -24,8 +24,9 @@ const projectId = computed(() => Number(route.params.id))
 const project = ref<any>(null)
 const wfState = ref<WorkflowState | null>(null)
 const projectStats = ref<ProjectStats | null>(null)
+const initialLoading = ref(true)
+const statsLoading = ref(true)
 const selectedStageId = ref<string>('fastqc')
-const logScope = ref<'stage' | 'all'>('all')
 const logLines = ref<string[]>([])
 const autoScroll = ref(true)
 const logBox = ref<HTMLElement | null>(null)
@@ -73,6 +74,115 @@ function onNodeSelect(id: string) {
 
 const allFilesMenuOpen = ref(false)
 const logsDrawerOpen = ref(false)
+
+// Draggable edge dock state for Files + Logs buttons
+const DOCK_STORAGE_KEY = 'oraraksha_edge_dock_pos'
+const dockSide = ref<'right' | 'left' | 'free'>('right')
+const dockLeft = ref(0)
+const dockTop = ref(260)
+const isDraggingDock = ref(false)
+let dragStartX = 0
+let dragStartY = 0
+let dragOrigLeft = 0
+let dragOrigTop = 0
+let dragMoved = false
+
+const dockPositionStyle = computed(() => {
+  if (dockSide.value === 'right') {
+    return { right: '0px', top: `${dockTop.value}px` }
+  }
+  if (dockSide.value === 'left') {
+    return { left: '0px', top: `${dockTop.value}px` }
+  }
+  return { left: `${dockLeft.value}px`, top: `${dockTop.value}px` }
+})
+
+const popupOnLeft = computed(() => {
+  if (dockSide.value === 'right') return true
+  if (dockSide.value === 'left') return false
+  if (!import.meta.client) return true
+  return dockLeft.value > window.innerWidth / 2
+})
+
+function clampDockTop(y: number) {
+  if (!import.meta.client) return y
+  return Math.max(72, Math.min(window.innerHeight - 248, y))
+}
+
+function saveDockPos() {
+  if (!import.meta.client) return
+  try {
+    localStorage.setItem(
+      DOCK_STORAGE_KEY,
+      JSON.stringify({ side: dockSide.value, left: dockLeft.value, top: dockTop.value }),
+    )
+  } catch {}
+}
+
+function onDockPointerDown(ev: PointerEvent) {
+  if (!import.meta.client || ev.button !== 0) return
+  isDraggingDock.value = true
+  dragMoved = false
+  dragStartX = ev.clientX
+  dragStartY = ev.clientY
+  const dockWidth = 40
+  dragOrigLeft =
+    dockSide.value === 'right'
+      ? window.innerWidth - dockWidth
+      : dockSide.value === 'left'
+        ? 0
+        : dockLeft.value
+  dragOrigTop = dockTop.value
+  window.addEventListener('pointermove', onDockPointerMove)
+  window.addEventListener('pointerup', onDockPointerUp)
+}
+
+function onDockPointerMove(ev: PointerEvent) {
+  if (!isDraggingDock.value) return
+  const dx = ev.clientX - dragStartX
+  const dy = ev.clientY - dragStartY
+  if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+    dragMoved = true
+  }
+  if (!dragMoved) return
+  const maxLeft = Math.max(8, window.innerWidth - 48)
+  dockSide.value = 'free'
+  dockLeft.value = Math.max(0, Math.min(maxLeft, dragOrigLeft + dx))
+  dockTop.value = clampDockTop(dragOrigTop + dy)
+}
+
+function onDockPointerUp() {
+  if (!isDraggingDock.value) return
+  isDraggingDock.value = false
+  window.removeEventListener('pointermove', onDockPointerMove)
+  window.removeEventListener('pointerup', onDockPointerUp)
+  if (!dragMoved) return
+  const snapMargin = 28
+  if (dockLeft.value <= snapMargin) {
+    dockSide.value = 'left'
+    dockLeft.value = 0
+  } else if (dockLeft.value >= window.innerWidth - 40 - snapMargin) {
+    dockSide.value = 'right'
+  }
+  saveDockPos()
+}
+
+function handleFilesButtonClick() {
+  if (dragMoved) {
+    dragMoved = false
+    return
+  }
+  logsDrawerOpen.value = false
+  allFilesMenuOpen.value = !allFilesMenuOpen.value
+}
+
+function handleLogsButtonClick() {
+  if (dragMoved) {
+    dragMoved = false
+    return
+  }
+  openLogsDrawer()
+}
 const allDagFileGroups = computed(() =>
   (wfState.value?.nodes || [])
     .filter((n) => (n.outputs?.length || 0) > 0)
@@ -165,23 +275,28 @@ async function loadStats() {
     if (wfState.value) {
       projectStats.value = buildFallbackStats(wfState.value)
     }
+  } finally {
+    statsLoading.value = false
   }
 }
 
 async function refreshState() {
-  const [p, ws] = await Promise.all([
-    apiFetch<any>(`/projects/${projectId.value}`),
-    apiFetch<WorkflowState>(`/projects/${projectId.value}/workflow-state`),
-  ])
-  project.value = p
-  wfState.value = ws
-  await loadStats()
+  try {
+    const [p, ws] = await Promise.all([
+      apiFetch<any>(`/projects/${projectId.value}`),
+      apiFetch<WorkflowState>(`/projects/${projectId.value}/workflow-state`),
+      loadStats(),
+    ])
+    project.value = p
+    wfState.value = ws
+  } finally {
+    initialLoading.value = false
+  }
 }
 
 async function loadLogs() {
-  const target = logScope.value === 'all' ? 'all' : (selectedStageId.value || 'all')
   try {
-    const res = await apiFetch<{ lines: string[] }>(`/projects/${projectId.value}/logs/${target}`, {
+    const res = await apiFetch<{ lines: string[] }>(`/projects/${projectId.value}/logs/all`, {
       query: { tail: 400 },
     })
     logLines.value = res.lines
@@ -224,7 +339,7 @@ function connectStream() {
       if (msg.type === 'snapshot') {
         if (msg.project) project.value = msg.project
         if (msg.workflow_state) wfState.value = msg.workflow_state
-        if (Array.isArray(msg.logs) && logScope.value === 'all') {
+        if (Array.isArray(msg.logs)) {
           logLines.value = msg.logs
           scrollLogs()
         }
@@ -239,11 +354,9 @@ function connectStream() {
         return
       }
       if (msg.type === 'log' && msg.line) {
-        if (logScope.value === 'all' || msg.stage === selectedStageId.value) {
-          logLines.value.push(msg.line)
-          if (logLines.value.length > 800) logLines.value.splice(0, logLines.value.length - 800)
-          scrollLogs()
-        }
+        logLines.value.push(msg.line)
+        if (logLines.value.length > 800) logLines.value.splice(0, logLines.value.length - 800)
+        scrollLogs()
       }
     } catch {
       // ignore malformed frame
@@ -261,8 +374,20 @@ function connectStream() {
 }
 
 onMounted(async () => {
-  await refreshState()
-  await loadLogs()
+  if (import.meta.client) {
+    dockTop.value = clampDockTop(Math.round(window.innerHeight / 2 - 116))
+    try {
+      const saved = JSON.parse(localStorage.getItem(DOCK_STORAGE_KEY) || 'null')
+      if (saved && typeof saved.top === 'number') {
+        if (saved.side === 'left' || saved.side === 'right' || saved.side === 'free') {
+          dockSide.value = saved.side
+        }
+        dockLeft.value = typeof saved.left === 'number' ? saved.left : 0
+        dockTop.value = clampDockTop(saved.top)
+      }
+    } catch {}
+  }
+  await Promise.all([refreshState(), loadLogs()])
   connectStream()
 })
 
@@ -270,16 +395,14 @@ onBeforeUnmount(() => {
   destroyed = true
   if (import.meta.client) {
     document.body.style.overflow = ''
+    window.removeEventListener('pointermove', onDockPointerMove)
+    window.removeEventListener('pointerup', onDockPointerUp)
   }
   if (reconnectTimer) clearTimeout(reconnectTimer)
   if (ws) {
     ws.onclose = null
     ws.close()
   }
-})
-
-watch([selectedStageId, logScope], () => {
-  loadLogs()
 })
 
 async function stopRun() {
@@ -446,6 +569,31 @@ function onEsc(e: KeyboardEvent) {
 
     <UAlert v-if="project?.error_message" color="error" variant="subtle" :title="project.error_message" class="rounded-[16px]" />
 
+    <!-- Skeleton Loader while initial DAG / telemetry / outputs are loading -->
+    <div v-if="initialLoading && !wfState" class="space-y-6 animate-pulse">
+      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+        <div class="flex items-center justify-between mb-4">
+          <div class="h-4 w-48 rounded bg-slate-200 dark:bg-slate-800" />
+          <div class="h-4 w-24 rounded bg-slate-200 dark:bg-slate-800" />
+        </div>
+        <div class="flex items-center justify-between gap-3 py-6">
+          <div v-for="n in 5" :key="n" class="h-16 flex-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/60" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div v-for="n in 3" :key="n" class="h-[220px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+          <div class="h-4 w-32 rounded bg-slate-200 dark:bg-slate-800" />
+          <div class="h-32 w-full rounded-xl bg-slate-100 dark:bg-slate-800/70" />
+        </div>
+      </div>
+
+      <div class="h-36 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+        <div class="h-4 w-40 rounded bg-slate-200 dark:bg-slate-800" />
+        <div class="h-16 w-full rounded-xl bg-slate-100 dark:bg-slate-800/70" />
+      </div>
+    </div>
+
     <!-- Live Visual-Linker Parallel/Sequential Workflow DAG -->
     <WorkflowLinkerGraph
       v-if="wfState"
@@ -456,6 +604,12 @@ function onEsc(e: KeyboardEvent) {
     />
 
     <!-- ECharts Clinical Genomics Telemetry & Results Bento Grid -->
+    <div v-if="wfState && statsLoading && !projectStats" class="grid grid-cols-1 md:grid-cols-3 gap-4 animate-pulse">
+      <div v-for="n in 3" :key="n" class="h-[220px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+        <div class="h-4 w-32 rounded bg-slate-200 dark:bg-slate-800" />
+        <div class="h-32 w-full rounded-xl bg-slate-100 dark:bg-slate-800/70" />
+      </div>
+    </div>
     <ClientOnly>
       <ResultStatsGrid
         v-if="projectStats"
@@ -524,16 +678,22 @@ function onEsc(e: KeyboardEvent) {
       </UCard>
     </div>
 
-    <!-- Sticky Edge Buttons: All Files + Snakemake Logs -->
+    <!-- Draggable Edge Dock: All Files + Snakemake Logs -->
     <Teleport to="body">
-      <div v-if="wfState && !fileViewer.browserOpen && !fileViewer.viewerOpen" class="fixed right-0 top-1/2 -translate-y-1/2 z-40 flex items-center">
+      <div
+        v-if="wfState && !fileViewer.browserOpen && !fileViewer.viewerOpen"
+        class="fixed z-40 flex items-center select-none"
+        :class="[popupOnLeft ? 'flex-row' : 'flex-row-reverse', isDraggingDock ? 'cursor-grabbing' : '']"
+        :style="dockPositionStyle"
+      >
         <!-- Click-away backdrop when either popup is open -->
         <div v-if="allFilesMenuOpen || logsDrawerOpen" class="fixed inset-0 z-30" @click="allFilesMenuOpen = false; logsDrawerOpen = false" />
 
         <!-- Files Popup Menu (grouped by DAG element) -->
         <div
           v-if="allFilesMenuOpen"
-          class="relative z-40 mr-2 w-[340px] max-w-[85vw] max-h-[70vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
+          class="relative z-40 w-[340px] max-w-[85vw] max-h-[70vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
+          :class="popupOnLeft ? 'mr-2' : 'ml-2'"
         >
           <div class="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
             <div class="flex items-center gap-2 min-w-0">
@@ -591,30 +751,13 @@ function onEsc(e: KeyboardEvent) {
         <!-- Snakemake Real-Time Logs Popup Box -->
         <div
           v-if="logsDrawerOpen"
-          class="relative z-40 mr-2 w-[540px] max-w-[85vw] h-[420px] max-h-[70vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
+          class="relative z-40 w-[540px] max-w-[85vw] h-[420px] max-h-[70vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
+          :class="popupOnLeft ? 'mr-2' : 'ml-2'"
         >
           <div class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
             <div class="flex items-center gap-2">
               <UIcon name="i-lucide-terminal" class="h-4 w-4 text-emerald-500 shrink-0" />
               <span class="text-xs font-semibold text-slate-900 dark:text-white">Snakemake Logs</span>
-              <div class="inline-flex rounded-md border border-slate-200 dark:border-slate-700 p-0.5 ml-1">
-                <UButton
-                  size="xs"
-                  :variant="logScope === 'stage' ? 'solid' : 'ghost'"
-                  :color="logScope === 'stage' ? 'primary' : 'neutral'"
-                  @click="logScope = 'stage'"
-                >
-                  {{ selectedNode?.label || 'Stage' }}
-                </UButton>
-                <UButton
-                  size="xs"
-                  :variant="logScope === 'all' ? 'solid' : 'ghost'"
-                  :color="logScope === 'all' ? 'primary' : 'neutral'"
-                  @click="logScope = 'all'"
-                >
-                  All
-                </UButton>
-              </div>
             </div>
             <div class="flex items-center gap-1">
               <UButton size="xs" variant="ghost" color="neutral" @click="autoScroll = !autoScroll" class="btn-press-bounce">
@@ -635,13 +778,17 @@ function onEsc(e: KeyboardEvent) {
           </div>
         </div>
 
-        <!-- Stacked Equal-Height Edge Trigger Buttons -->
-        <div class="relative z-40 flex flex-col items-end gap-2">
+        <!-- Draggable Equal-Height Edge Trigger Buttons -->
+        <div
+          class="relative z-40 flex flex-col items-end gap-2 touch-none"
+          @pointerdown="onDockPointerDown"
+        >
           <button
             type="button"
-            class="w-10 h-28 flex flex-col items-center justify-between rounded-l-xl border border-r-0 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-3 shadow-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer btn-press-bounce"
-            title="Browse all available pipeline files"
-            @click="logsDrawerOpen = false; allFilesMenuOpen = !allFilesMenuOpen"
+            class="w-10 h-28 flex flex-col items-center justify-between border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-3 shadow-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-grab active:cursor-grabbing btn-press-bounce"
+            :class="dockSide === 'right' ? 'rounded-l-xl border-r-0' : dockSide === 'left' ? 'rounded-r-xl border-l-0' : 'rounded-xl'"
+            title="Browse all available pipeline files (drag to move)"
+            @click="handleFilesButtonClick"
           >
             <UIcon name="i-lucide-folder-tree" class="h-4 w-4 text-indigo-500 shrink-0" />
             <span class="text-[11px] font-semibold [writing-mode:vertical-rl] rotate-180 tracking-wide">Files</span>
@@ -652,9 +799,10 @@ function onEsc(e: KeyboardEvent) {
 
           <button
             type="button"
-            class="w-10 h-28 flex flex-col items-center justify-between rounded-l-xl border border-r-0 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-3 shadow-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer btn-press-bounce"
-            title="View real-time Snakemake console logs"
-            @click="openLogsDrawer"
+            class="w-10 h-28 flex flex-col items-center justify-between border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-3 shadow-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-grab active:cursor-grabbing btn-press-bounce"
+            :class="dockSide === 'right' ? 'rounded-l-xl border-r-0' : dockSide === 'left' ? 'rounded-r-xl border-l-0' : 'rounded-xl'"
+            title="View real-time Snakemake console logs (drag to move)"
+            @click="handleLogsButtonClick"
           >
             <UIcon name="i-lucide-terminal" class="h-4 w-4 text-emerald-500 shrink-0" />
             <span class="text-[11px] font-semibold [writing-mode:vertical-rl] rotate-180 tracking-wide">Logs</span>
@@ -845,22 +993,15 @@ function onEsc(e: KeyboardEvent) {
             <!-- Actions -->
             <div class="flex items-center gap-1.5">
               <UButton
-                v-if="fileViewer.projectDir"
                 size="xs"
                 variant="outline"
                 color="neutral"
                 icon="i-lucide-folder-open"
                 @click="openInFolder(fileViewer.viewerPath!)"
-                class="h-7 px-2 btn-press-bounce"
-              />
-              <UButton
-                size="xs"
-                variant="outline"
-                color="neutral"
-                icon="i-lucide-download"
-                @click="downloadFile(fileViewer.viewerPath!)"
-                class="h-7 px-2 btn-press-bounce"
-              />
+                class="h-7 px-2.5 btn-press-bounce"
+              >
+                Open Folder
+              </UButton>
               <UButton
                 size="xs"
                 variant="ghost"
@@ -958,12 +1099,12 @@ function onEsc(e: KeyboardEvent) {
               />
             </div>
 
-            <!-- Other Files (Download Only) -->
+            <!-- Other Files (Open Folder) -->
             <div v-else-if="fileViewer.viewerKind === 'other' && fileViewer.viewerContent" class="absolute inset-0 flex items-center justify-center p-6">
               <div class="text-center max-w-md">
                 <UIcon name="i-lucide-file" class="h-16 w-16 mx-auto mb-4 text-slate-400" />
                 <p class="text-slate-700 dark:text-slate-300 mb-4">Preview not available for this file type.</p>
-                <UButton size="md" color="primary" class="btn-press-bounce" @click="downloadFile(fileViewer.viewerPath!)">Open / Download</UButton>
+                <UButton size="md" color="primary" icon="i-lucide-folder-open" class="btn-press-bounce" @click="openInFolder(fileViewer.viewerPath!)">Open Folder</UButton>
               </div>
             </div>
 
