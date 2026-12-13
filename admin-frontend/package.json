@@ -1,0 +1,14 @@
+{
+  "name": "oraraksha-admin-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --bun nuxt dev",
+    "build": "bun --bun nuxt build",
+    "postinstall": "bun --bun nuxt prepare"
+  },
+  "dependencies": {
+    "nuxt": "4.7.1"
+  }
+}

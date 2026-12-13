@@ -70,6 +70,13 @@ const outDegree = computed(() => {
   return m
 })
 
+const statusCounts = computed(() => ({
+  queued: props.nodes.filter((node) => !node.status || node.status === 'queued').length,
+  running: props.nodes.filter((node) => node.status === 'running').length,
+  completed: props.nodes.filter((node) => node.status === 'completed').length,
+  failed: props.nodes.filter((node) => node.status === 'failed').length,
+}))
+
 const vlConnections = computed<ConnectionDescriptor[]>(() =>
   props.edges.map((e) => {
     const src = nodeById.value.get(e.from)
@@ -185,18 +192,22 @@ function pick(id: string): DagNode | undefined {
 <template>
   <div class="rounded-[22px] border border-slate-200/85 dark:border-slate-800 bg-figma-dots shadow-[0_8px_28px_-14px_rgba(30,41,59,0.08)] overflow-hidden">
     <!-- Top Canvas Toolbar -->
-    <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-200/75 dark:border-slate-800/80 bg-white/85 dark:bg-slate-900/85 backdrop-blur-sm">
-      <div class="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-200/75 dark:border-slate-800/80 bg-white dark:bg-slate-900">
+      <div class="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
         <span class="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
           <span class="h-2.5 w-2.5 rounded-full bg-indigo-500" />
           Pipeline Execution DAG
         </span>
         <span class="text-slate-300 dark:text-slate-700">&middot;</span>
-        <span class="text-slate-500 dark:text-slate-400">Drag nodes to arrange &middot; Click any node to inspect logs &amp; outputs</span>
+        <span class="text-slate-500 dark:text-slate-400">
+          {{ previewMode
+            ? `Interactive pipeline flow · ${nodes.length} connected nodes across ${columns.length} stages`
+            : 'Drag nodes to arrange · Click any node to inspect logs & outputs' }}
+        </span>
       </div>
-      <div class="flex flex-wrap items-center gap-3.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+      <div class="flex flex-wrap items-center gap-3 text-xs font-medium text-slate-600 dark:text-slate-300">
         <span class="inline-flex items-center gap-1.5">
-          <span class="h-2.5 w-2.5 rounded-full border-2 border-slate-400" /> Queued
+          <span class="h-2.5 w-2.5 rounded-full border-2 border-slate-400" /> Queued ({{ statusCounts.queued }})
         </span>
         <span class="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
           <span class="relative inline-flex h-3.5 w-3.5 items-center justify-center">
@@ -206,19 +217,19 @@ function pick(id: string): DagNode | undefined {
             </svg>
             <span class="absolute h-1.5 w-1.5 rounded-full bg-amber-500" />
           </span>
-          Running
+          Running ({{ statusCounts.running }})
         </span>
         <span class="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
           <span class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-500 text-white">
             <UIcon name="i-lucide-check" class="h-2.5 w-2.5" />
           </span>
-          Completed
+          Completed ({{ statusCounts.completed }})
         </span>
         <span class="inline-flex items-center gap-1.5 text-rose-700 dark:text-rose-300">
           <span class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full bg-rose-500 text-white">
             <UIcon name="i-lucide-x" class="h-2.5 w-2.5" />
           </span>
-          Failed
+          Failed ({{ statusCounts.failed }})
         </span>
       </div>
     </div>

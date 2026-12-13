@@ -1,0 +1,5 @@
+# #0018 Step 3 launch screen should follow the provided reference with a clear workflow preview, retention policy cards, and one compact launch footer; omit per-patient storage and runtime estimates.
+
+- 2026-12-13T14:01:29Z `issue`: Step 3 launch screen should follow the provided reference with a clear workflow preview, retention policy cards, and one compact launch footer; omit per-patient storage and runtime estimates. [frontend/app/pages/index.vue]
+- 2026-12-13T14:03:18Z `attempt`: Reshaped Step 3 with retention guidance and a compact launch footer; workflow preview now shows stage and status counts. Excluded per-patient storage and runtime estimates. Production frontend rebuilt; shared page and API return HTTP 200. [frontend/app/pages/index.vue] (worked)
+- 2026-12-13T14:03:22Z `fix`: Step 3 launch panel now follows the reference structure with a pipeline preview status summary, retention card guidance, and bottom launch footer. No storage-per-patient or runtime estimates are shown. Rebuilt frontend; page and API health endpoints return HTTP 200. [frontend/app/pages/index.vue]

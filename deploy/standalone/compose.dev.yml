@@ -1,0 +1,115 @@
+# Source-mounted local development stack with Nuxt HMR and Uvicorn reload.
+# Start with: docker compose -f deploy/standalone/compose.dev.yml up --build
+name: oraraksha-dev
+
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/standalone/Dockerfile.api
+    image: oraraksha-dev-api:local
+    command:
+      - sh
+      - -c
+      - >-
+        alembic upgrade head &&
+        exec /app/workflow/.pixi/envs/default/bin/uvicorn app.main:app
+        --host 0.0.0.0 --port 8000 --reload --reload-dir /app/backend
+    env_file:
+      - path: ../../.env.admin
+        required: false
+    environment:
+      API_PREFIX: /api
+      COOKIE_PATH: /
+      COOKIE_SECURE: "false"
+      AUTH_DISABLED: "true"
+      RUNNER_MODE: local
+      DATA_DIR: /app/data
+      PROJECTS_DIR: /app/data/projects
+      WORKFLOW_DIR: /app/workflow
+      RESOURCES_DIR: /app/resources
+      TMPDIR: /app/data/.tmp
+    volumes:
+      - ../../backend:/app/backend
+      - oraraksha_dev_data:/app/data
+      - ../../resources:/app/resources:ro
+    ports:
+      - "127.0.0.1:${DEV_API_PORT:-8004}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - /app/workflow/.pixi/envs/default/bin/python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    init: true
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/standalone/Dockerfile.web
+      target: build
+    image: oraraksha-dev-web:local
+    command:
+      - bun
+      - --bun
+      - nuxt
+      - dev
+      - --host
+      - 0.0.0.0
+      - --port
+      - "3000"
+    environment:
+      NUXT_APP_BASE_URL: /oraraksha/
+      NUXT_PUBLIC_API_BASE: /oraraksha/api
+      NUXT_PUBLIC_WS_ORIGIN: ws://127.0.0.1:${DEV_API_PORT:-8004}
+      NUXT_PUBLIC_STANDALONE_MODE: "true"
+      API_INTERNAL_ORIGIN: http://api:8000
+    volumes:
+      - ../../frontend/app:/app/frontend/app
+      - ../../frontend/server:/app/frontend/server
+      - ../../frontend/public:/app/frontend/public
+      - ../../frontend/nuxt.config.ts:/app/frontend/nuxt.config.ts:ro
+    ports:
+      - "127.0.0.1:${DEV_WEB_PORT:-8003}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    init: true
+
+  admin-ui:
+    build:
+      context: ../..
+      dockerfile: deploy/standalone/Dockerfile.admin
+      target: build
+      args:
+        NUXT_APP_BASE_URL: /oraraksha/admin/
+        NUXT_PUBLIC_API_BASE: /oraraksha/api
+    image: oraraksha-dev-admin:local
+    command:
+      - bun
+      - --bun
+      - nuxt
+      - dev
+      - --host
+      - 0.0.0.0
+      - --port
+      - "3000"
+    environment:
+      NUXT_APP_BASE_URL: /oraraksha/admin/
+      NUXT_PUBLIC_API_BASE: /oraraksha/api
+    volumes:
+      - ../../admin-frontend/app:/app/admin-frontend/app
+      - ../../admin-frontend/nuxt.config.ts:/app/admin-frontend/nuxt.config.ts:ro
+    ports:
+      - "127.0.0.1:${DEV_ADMIN_PORT:-8005}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    init: true
+
+volumes:
+  oraraksha_dev_data:

@@ -1,14 +1,22 @@
 # projectmem - oraraksha
 
-_Last updated: 2026-12-12_
+_Last updated: 2026-12-13_
 
 ## Project purpose
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
 
 ## Recent issues
-- [DONE] #0003 Windows-only build failure: app.emit('license-status', ...) in cfg(windows) spawn_license_refresh requires Serialize+Clone, but LicenseStatus only derives Serialize+Debug — Linux cargo check doesn't compile cfg(windows) code so CI caught it (fixed)
-- [DONE] #0002 User-reported Windows desktop bug: samplesheet template download errors and 'open results folder' does nothing. Candidates: (a) save_text_file Tauri dialog may fail without a parent window / capability; (b) __TAURI__ global may be undefined if withGlobalTauri is off in tauri.conf.json, making... [frontend/app/pages/index.vue, desktop/src-tauri] (fixed)
-- [DONE] #0001 Code re-review found: STANDALONE_PORT/STANDALONE_API_PORT env values were interpolated unvalidated into the root 'bash -lc' WSL start command (shell-injection surface) and the Unix compose fallback computed '+ 10000' on a parse::<u16>() result, overflowing u16 above 55535 (debug panic / release... [desktop/src-tauri/src/main.rs] (fixed)
+- [DONE] #0025 Admin login fails because Compose interpolates the dollar signs in the PBKDF2 ADMIN_PASSWORD_HASH from the project .env, resolving the API environment variable to blank. [deploy/standalone/compose.yml] (fixed)
+- [DONE] #0024 User requires access-key administration to be a separate Nuxt app served at /oraraksha/admin/, with all admin UI removed from the standalone OraRaksha Nuxt app. [frontend/app/layouts/default.vue] (fixed)
+- [DONE] #0023 Admin Keys is hidden in standalone mode, while standalone key endpoints reject all calls because AUTH_DISABLED is true, preventing browser access to create/list access keys. [frontend/app/layouts/default.vue] (fixed)
+- [DONE] #0022 Access-key activation fails in browser development because the composable only calls Tauri invoke; the activation-reason textarea is not used and should be removed. [frontend/app/composables/useLicenseStatus.ts] (fixed)
+- [DONE] #0021 Windows FilePond drop does not fire because Tauri native drag/drop handler is enabled by default and replaces WebView2 HTML5 drop handling; FilePond listens for HTML5 events. [desktop/src-tauri/tauri.conf.json] (fixed)
+- [DONE] #0020 API and worker fail to start because their tmpfs mounts target /home/appuser beneath the read-only host /home bind mount. Docker cannot create the nested mountpoint. [deploy/standalone/compose.yml] (fixed)
+- [DONE] #0019 HOST_HOME is required for Compose because the host-home bind mount has no interpolation fallback, despite the container environment defaulting HOST_HOME to /home. [deploy/standalone/compose.yml] (fixed)
+- [DONE] #0018 Step 3 launch screen should follow the provided reference with a clear workflow preview, retention policy cards, and one compact launch footer; omit per-patient storage and runtime estimates. [frontend/app/pages/index.vue] (fixed)
+- [DONE] #0017 Verification search and filter controls and the Checks Passed block are unwanted; cap patient ID chips at three, scroll the pairing list for larger cohorts, and remove the post-upload sample summary. [frontend/app/pages/index.vue] (fixed)
+- [DONE] #0016 Replace the plain verification table with screenshot-style summary, file table, and patient pairing panel; bring workflow/input card styling into the same visual system. [frontend/app/pages/index.vue] (fixed)
+- ...and 16 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - Use multi-stage Dockerfile: lightweight Python 3.11 web image and micromamba worker image with ./resources mounted :ro and TMPDIR=/app/data/.tmp.
@@ -21,40 +29,42 @@ Replace this placeholder with a concise description of what this project does, w
 - Problem 0 implemented: DesktopConfig (install_root, resources_dir, install_completed) stored in Tauri app_config_dir(); Step 0 mandatory install location picker via tauri-plugin-dialog + DriveType=3 local fixed disk check + >=70 GB (55 GB refs + 15 GB headroom) + write-probe validation; all...
 - Fixed Windows WSL2 bootstrap Problems 1, 2, 3 (v0.2.2): (1) pre-Step-1 stale WSL distro self-heal (wsl --shutdown + --unregister only when ext4.vhdx is missing); (2) Pixi .install-complete marker + rm -rf .pixi/envs + COLUMNS=120 + --link-mode copy fallback; (3) SQLite WAL DB moved to WSL2 ext4...
 - OraRaksha standalone/desktop binds web on 127.0.0.1:8003 and API on 127.0.0.1:8004 (was web+API both on 8004 in the old DispatcherMiddleware decision, evt_de7478eb6a1f4d3e9364). 8003/8004 match the nibmg-infra 8000-series portal port allocation (oraraksha=8003, oraraksha-api=8004); all... [infra/portals.env]
+- Use the built standalone Compose stack for the shared /oraraksha development route on loopback ports 8003/8004; do not expose the Nuxt HMR dev server there. [deploy/standalone/compose.yml]
+- Access-key administration lives in a separate Nuxt app (admin-frontend/ at /oraraksha/admin/ on port 8005) rather than inside frontend/. Even when AUTH_DISABLED=true in standalone/dev mode, /admin/keys endpoints require a valid env-admin bearer token (credentials loaded via .env.admin to avoid... [backend/app/api/admin.py]
 
 ## Notes
-- Rationale for 3-probe health retry before service restart: backend/app/api/health.py executes SELECT 1 on SQLite, so /api/health can transiently 500 with 'database is locked' while a Celery job writes. A single failed curl probe must NOT trigger the SIGTERM+SIGKILL restart (it would kill a... [deploy/desktop/oraraksha-start.sh]
-- Investigation findings for issue 0002: (1) The webview loads the Nuxt app at http://127.0.0.1:8003 (bootstrap_oraraksha returns this URL; stub ui/index.html does location.replace). (2) useApiBase() in desktopMode first checks localStorage 'oraraksha_api_base' — a stale value like...
-- Tauri v2 capability gotcha: a webview navigated to http://127.0.0.1:<port> (non-.localhost origin) is classified Origin::Remote in tauri 2.13 webview/mod.rs and every invoke() from it is rejected by the ACL unless the capability file declares remote.urls patterns like http://127.0.0.1:*. Symptom...
-- Commit eb3d261: fix(desktop): fix Tauri v2 remote origin invoke ACL rejection for samplesheet & open folder (files: .env.example,.github/workflows/release-images.yml,.gitignore,CLAUDE.md,backend/app/config.py,code-review-findings.json)
-- Commit 50876c5: feat(desktop): access-key licensing, bundled rclone/rootfs, hidden read-only RustFS mount (dev v0.3.0) (files: .github/workflows/ci.yml,.github/workflows/release-desktop.yml,.gitignore,backend/alembic/versions/0003_licensing.py,backend/app/api/admin.py,backend/app/api/jobs.py)
-- Commit b4b2346: docs(deploy): license server setup script and guide (dev 10.10.6.80) (files: deploy/LICENSE_SERVER_SETUP.md,deploy/setup-license-server.sh)
-- Commit c9b1f5c: fix(license): refuse key admin endpoints when auth is disabled; deploy wiring (env_file, boto3) (files: .gitignore,backend/app/api/admin.py,backend/tests/test_license.py,deploy/standalone/compose.yml,workflow/pixi.toml)
-- Commit 72ec009: fix(rootfs): rename rclone build ARGs (RCLONE_VERSION env collides with rclone's own flag env) (files: deploy/desktop/Dockerfile.wsl)
-- Commit 8285766: fix(desktop): derive Clone on LicenseStatus so cfg(windows) emit compiles (files: desktop/src-tauri/src/licensing.rs)
-- Gotcha: oraraksha desktop Rust code has large cfg(windows)-only sections (spawn_license_refresh etc.); Linux cargo check does NOT compile them, so Windows-only trait-bound/compile errors only surface in GitHub Actions windows-latest jobs. Before pushing Rust changes touching cfg(windows) paths...
+- High churn detected: data/db/standalone.db-wal (39 edits in 10 min) [data/db/standalone.db-wal]
+- High churn detected: data/db/standalone.db-shm (39 edits in 10 min) [data/db/standalone.db-shm]
+- Set HOST_HOME=/home/animesh when invoking standalone Compose in this environment; otherwise the host-home bind mount expands to an invalid ::ro volume. [deploy/standalone/compose.yml]
+- In-app license UI is complete for the licensing plan: header badge + desktopMode-only banner in layouts/default.vue, LicenseActivationModal.vue (no reason field), startWorkflow() license gate in index.vue, Tauri invoke + /license/browser/{activate,status} fallback in useLicenseStatus.ts, and... [frontend/app/composables/useLicenseStatus.ts]
+- Detailed live installation logs: stream stdout/stderr on both \r and \n with ANSI/NUL stripping, pass -v to pixi install, stream mount script output, persist install.log, buffer logs via get_bootstrap_logs, and add Copy logs button in desktop/ui/index.html. [desktop/src-tauri/src/main.rs]
+- New feature: feat(desktop): stream full Pixi, WSL, and mount logs live to technical logs panel [desktop/src-tauri/src/main.rs]
+- Commit 14d1c74: feat(desktop): stream full Pixi, WSL, and mount logs live to technical logs panel (files: desktop/src-tauri/src/main.rs,desktop/ui/index.html)
+- Commit 31d0a48: ci: pause automatic GHCR image builds until Linux/Mac phase (files: .github/workflows/release-images.yml)
+- Fixed DAG node-click file viewer drawer: removed stale fileViewer.state.* template refs (fileViewer is already reactive state), destructured filteredGroups, changed fixed inset-y-0 right-0 to fixed inset-0 so backdrop/drawer renders, opened drawer even for 0-output nodes, fixed USelect... [frontend/app/pages/projects/[id]/index.vue]
+- Completed project page UX polish: sticky equal-height Files & Logs edge tabs, grouped All-Files popup + full-list Prev/Next + backdrop closeAll, compact scrollable Snakemake logs popup, green WS dot indicator, always-visible clickable navbar license indicator + modal summary, and... [frontend/app/pages/projects/[id]/index.vue]
 
 ## Key files
+- `frontend/app/pages/index.vue`
 - `desktop/src-tauri/tauri.conf.json`
 - `desktop/src-tauri/src/main.rs`
+- `deploy/standalone/compose.yml`
 - `desktop/src-tauri/Cargo.lock`
-- `desktop/src-tauri/Cargo.toml`
 - `desktop/package.json`
+- `desktop/src-tauri/Cargo.toml`
+- `deploy/standalone/compose.dev.yml`
+- `desktop/ui/index.html`
 - `deploy/desktop/Dockerfile.wsl`
 - `deploy/desktop/oraraksha-start.sh`
-- `desktop/ui/index.html`
+- `frontend/app/layouts/default.vue`
+- `frontend/app/composables/useLicenseStatus.ts`
+- `data/db/standalone.db`
 - `desktop/src-tauri/capabilities/default.json`
-- `deploy/standalone/compose.yml`
 - `oraraksha-start.sh`
+- `frontend/app/pages/projects/[id]/index.vue`
 - `main.rs`
 - `//127.0.0.1`
-- `workflow/pixi.toml`
-- `deploy/desktop/compose.yml`
-- `.github/workflows/release-desktop.yml`
 - `backend/app/api/admin.py`
-- `desktop/src-tauri/src/licensing.rs`
-- `backend/app/services/runner.py`
-- `workflow/rules/qc_trim.smk`
 
 ## Open questions
 - None logged yet.

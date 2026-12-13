@@ -59,7 +59,8 @@ export async function apiFetch<T>(
     let msg = `HTTP ${res.status}`
     try {
       const data = await res.json()
-      msg = data.detail || msg
+      const detail = data.detail
+      msg = typeof detail === 'string' ? detail : detail?.message || msg
     } catch {
       // ignore non-json error body
     }
