@@ -1,4 +1,8 @@
 <script setup lang="ts">
+useSeoMeta({
+  title: 'Projects — OraRaksha',
+  robots: 'noindex, nofollow',
+})
 interface ProjectSummary {
   id: number
   name: string
@@ -140,7 +144,7 @@ function formatDate(iso: string) {
           to="/"
           size="sm"
           icon="i-lucide-circle-plus"
-          class="h-9 px-4 rounded-[10px] text-[13px] btn-primary-pro"
+          class="h-9 px-4 rounded-[10px] text-[13px] btn-primary-pro btn-press-bounce"
         >
           New Analysis
         </UButton>
@@ -153,7 +157,7 @@ function formatDate(iso: string) {
       </div>
       <div v-else-if="!filtered.length" class="py-16 text-center space-y-4">
         <div class="text-sm text-slate-500">No started analyses yet.</div>
-        <UButton to="/" size="sm" icon="i-lucide-circle-plus" class="h-9 px-4 rounded-[10px] text-[13px] btn-primary-pro">
+        <UButton to="/" size="sm" icon="i-lucide-circle-plus" class="h-9 px-4 rounded-[10px] text-[13px] btn-primary-pro btn-press-bounce">
           Start your first analysis
         </UButton>
       </div>
@@ -253,7 +257,7 @@ function formatDate(iso: string) {
                     size="sm"
                     variant="outline"
                     color="neutral"
-                    class="h-8 px-3 rounded-[9px] text-xs btn-secondary-pro"
+                    class="h-8 px-3 rounded-[9px] text-xs btn-secondary-pro btn-press-bounce"
                   >
                     Open
                   </UButton>
@@ -262,7 +266,7 @@ function formatDate(iso: string) {
                     color="error"
                     variant="ghost"
                     icon="i-lucide-trash"
-                    class="h-8 w-8 justify-center rounded-[9px]"
+                    class="h-8 w-8 justify-center rounded-[9px] btn-press-bounce"
                     :loading="deletingId === p.id"
                     :disabled="p.status === 'running' || p.status === 'queued'"
                     @click="deleteProject(p.id)"
