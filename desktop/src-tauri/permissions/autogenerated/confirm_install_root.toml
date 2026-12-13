@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-confirm-install-root"
+description = "Enables the confirm_install_root command without any pre-configured scope."
+commands.allow = ["confirm_install_root"]
+
+[[permission]]
+identifier = "deny-confirm-install-root"
+description = "Denies the confirm_install_root command without any pre-configured scope."
+commands.deny = ["confirm_install_root"]
