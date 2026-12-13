@@ -35,6 +35,8 @@ jobs:
   build-tauri:
     needs: [build-wsl-rootfs]
     runs-on: windows-latest
+    permissions:
+      contents: write
     env:
       # Dev build: talks to 10.10.6.80. The license public key is fetched from the dev server at runtime.
       ORARAKSHA_ENV: local
@@ -82,6 +84,8 @@ jobs:
   build-tauri-linux:
     needs: [build-tauri]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       ORARAKSHA_ENV: local
       ORARAKSHA_TAG: ${{ github.ref_name }}
@@ -122,6 +126,8 @@ jobs:
   build-tauri-macos:
     needs: [build-tauri]
     runs-on: macos-latest
+    permissions:
+      contents: write
     env:
       ORARAKSHA_ENV: local
       ORARAKSHA_TAG: ${{ github.ref_name }}
