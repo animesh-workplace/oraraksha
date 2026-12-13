@@ -300,7 +300,7 @@ function handleStepNext() {
       return;
     }
     verifyInputs().then(() => {
-      if (verifyResult.value?.ok) {
+      if (verifyResult.value) {
         currentStep.value = 2;
       }
     });
@@ -845,8 +845,8 @@ onBeforeUnmount(() => {
                   </div>
                   <div class="flex flex-wrap items-center gap-2 text-xs">
                     <span class="font-semibold"
-                      >{{ verifyResult?.counts.fastqs }} FASTQs ({{
-                        verifyResult?.counts.samples
+                      >{{ verifyResult?.counts?.fastqs ?? 0 }} FASTQs ({{
+                        verifyResult?.counts?.samples ?? 0
                       }}
                       pairs)</span
                     >
@@ -866,7 +866,7 @@ onBeforeUnmount(() => {
                       class="hidden h-4 w-px bg-slate-200 sm:block dark:bg-slate-700"
                     />
                     <span class="font-semibold"
-                      >{{ verifyResult?.counts.patients }} Patients</span
+                      >{{ verifyResult?.counts?.patients ?? 0 }} Patients</span
                     >
                     <UBadge
                       v-for="patientId in visiblePatientIds"
@@ -878,7 +878,7 @@ onBeforeUnmount(() => {
                     >
                     <UBadge color="neutral" variant="subtle">
                       {{
-                        verifyResult?.bed.regions
+                        verifyResult?.bed?.regions
                           ? `Targeted · ${verifyResult.bed.regions} BED regions`
                           : "Untargeted (Whole-Genome / No BED)"
                       }}

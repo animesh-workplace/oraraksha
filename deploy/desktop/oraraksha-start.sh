@@ -12,6 +12,8 @@ API_PORT="${4:-8004}"
 
 mkdir -p "$BASE_DIR/data/db" "$BASE_DIR/data/projects" "$BASE_DIR/data/.tmp" "$BASE_DIR/data/backups" "$RES_DIR"
 mkdir -p /app/data-local/db
+mkdir -p /dev/shm && chmod 1777 /dev/shm
+mountpoint -q /dev/shm 2>/dev/null || mount -t tmpfs -o rw,nosuid,nodev tmpfs /dev/shm 2>/dev/null || true
 
 # If /app/data or /app/resources is a real directory (from Dockerfile.wsl mkdir), ln -sfn would nest inside it!
 if [[ -d /app/data && ! -L /app/data ]]; then
@@ -111,7 +113,7 @@ fi
 # health endpoint in the worker if needed.
 if ! pgrep -f "celery.*app.worker.celery_app" >/dev/null 2>&1; then
   setsid -f /app/workflow/.pixi/envs/default/bin/celery -A app.worker.celery_app:celery_app worker \
-    --loglevel=INFO --concurrency=1 --prefetch-multiplier=1 \
+    --pool=solo --loglevel=INFO --concurrency=1 --prefetch-multiplier=1 \
     >"$LOG_DIR/worker.log" 2>&1 </dev/null
 fi
 
