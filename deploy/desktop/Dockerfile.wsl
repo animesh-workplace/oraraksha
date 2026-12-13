@@ -5,10 +5,12 @@ WORKDIR /app/frontend
 COPY frontend/package.json frontend/bun.lock* ./
 RUN bun install --frozen-lockfile || bun install
 COPY frontend ./
+ARG ORARAKSHA_VERSION=dev
 ENV NUXT_APP_BASE_URL=/ \
     NUXT_PUBLIC_API_BASE=http://127.0.0.1:8089/api \
     NUXT_PUBLIC_STANDALONE_MODE=true \
     NUXT_PUBLIC_DESKTOP_MODE=true \
+    NUXT_PUBLIC_APP_VERSION=${ORARAKSHA_VERSION} \
     NITRO_PRESET=bun
 RUN bun run build
 

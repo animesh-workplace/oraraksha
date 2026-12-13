@@ -89,6 +89,7 @@ export default defineNuxtConfig({
       wsOrigin: process.env.NUXT_PUBLIC_WS_ORIGIN || 'ws://127.0.0.1:8004',
       desktopMode: process.env.NUXT_PUBLIC_DESKTOP_MODE === 'true',
       standaloneMode: process.env.NUXT_PUBLIC_STANDALONE_MODE !== 'false',
+      appVersion: process.env.NUXT_PUBLIC_APP_VERSION || 'v0.3.0-dev.6',
     },
   },
   nitro: {

@@ -74,6 +74,12 @@ onBeforeUnmount(() => {
           <span class="rounded-[8px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 text-[11px] font-medium">
             Standalone
           </span>
+          <span
+            v-if="config.public.appVersion"
+            class="rounded-[8px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 font-mono text-[11px] font-medium"
+          >
+            {{ config.public.appVersion }}
+          </span>
         </NuxtLink>
 
         <nav class="flex items-center gap-1.5">
