@@ -1,9 +1,8 @@
 name: Publish OraRaksha GHCR Images
 
+# Paused until Phase E/F (Linux & macOS bundles): Windows uses the bundled WSL2 rootfs
+# in release-desktop.yml, not these GHCR images. Re-add push triggers when ready.
 on:
-  push:
-    branches: [standalone]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
