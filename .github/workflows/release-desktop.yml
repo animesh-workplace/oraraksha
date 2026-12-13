@@ -19,7 +19,7 @@ jobs:
 
       - name: Build OraRaksha WSL2 rootfs (bundles rclone + fuse3)
         run: |
-          docker build -f deploy/desktop/Dockerfile.wsl -t oraraksha-wsl-rootfs:build .
+          docker build --build-arg ORARAKSHA_VERSION=${{ github.ref_name }} -f deploy/desktop/Dockerfile.wsl -t oraraksha-wsl-rootfs:build .
           CID=$(docker create oraraksha-wsl-rootfs:build)
           docker export "$CID" | gzip -6 > oraraksha-wsl-rootfs.tar.gz
           docker rm "$CID"
@@ -38,6 +38,7 @@ jobs:
     env:
       # Dev build: talks to 10.10.6.80. The license public key is fetched from the dev server at runtime.
       ORARAKSHA_ENV: local
+      ORARAKSHA_TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 

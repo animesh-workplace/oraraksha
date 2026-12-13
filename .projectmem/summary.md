@@ -33,8 +33,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Access-key administration lives in a separate Nuxt app (admin-frontend/ at /oraraksha/admin/ on port 8005) rather than inside frontend/. Even when AUTH_DISABLED=true in standalone/dev mode, /admin/keys endpoints require a valid env-admin bearer token (credentials loaded via .env.admin to avoid... [backend/app/api/admin.py]
 
 ## Notes
-- Set HOST_HOME=/home/animesh when invoking standalone Compose in this environment; otherwise the host-home bind mount expands to an invalid ::ro volume. [deploy/standalone/compose.yml]
-- In-app license UI is complete for the licensing plan: header badge + desktopMode-only banner in layouts/default.vue, LicenseActivationModal.vue (no reason field), startWorkflow() license gate in index.vue, Tauri invoke + /license/browser/{activate,status} fallback in useLicenseStatus.ts, and... [frontend/app/composables/useLicenseStatus.ts]
 - Detailed live installation logs: stream stdout/stderr on both \r and \n with ANSI/NUL stripping, pass -v to pixi install, stream mount script output, persist install.log, buffer logs via get_bootstrap_logs, and add Copy logs button in desktop/ui/index.html. [desktop/src-tauri/src/main.rs]
 - New feature: feat(desktop): stream full Pixi, WSL, and mount logs live to technical logs panel [desktop/src-tauri/src/main.rs]
 - Commit 14d1c74: feat(desktop): stream full Pixi, WSL, and mount logs live to technical logs panel (files: desktop/src-tauri/src/main.rs,desktop/ui/index.html)
@@ -43,27 +41,29 @@ Replace this placeholder with a concise description of what this project does, w
 - Completed project page UX polish: sticky equal-height Files & Logs edge tabs, grouped All-Files popup + full-list Prev/Next + backdrop closeAll, compact scrollable Snakemake logs popup, green WS dot indicator, always-visible clickable navbar license indicator + modal summary, and... [frontend/app/pages/projects/[id]/index.vue]
 - Commit 9d723bd: feat(ui,admin): separate admin portal, navbar license indicator, sticky Files & Logs popups, and Windows debug guide (v0.3.0-dev.3) (files...
 - Commit 5400092: desktop: register custom commands in Tauri ACL for local webview (files: desktop/src-tauri/build.rs,desktop/src-tauri/capabilities/default.json,desktop/src-tauri/gen/schemas/acl-manifests.json,desktop/src-tauri/gen/schemas/capabilities.json,desktop/src-tauri/gen/schemas/desktop-sc...
+- Commit 6094513: fix(desktop,frontend): show verify errors on step 2 and run Celery with --pool=solo (files: deploy/desktop/oraraksha-start.sh,frontend/app/pages/index.vue)
+- Added navbar version tag badge (config.public.appVersion) wired from github.ref_name via Dockerfile.wsl ORARAKSHA_VERSION and main.rs ORARAKSHA_TAG so existing WSL2 distros also auto-extract app code on every new tag
 
 ## Key files
 - `frontend/app/pages/index.vue`
 - `desktop/src-tauri/tauri.conf.json`
 - `desktop/src-tauri/src/main.rs`
 - `deploy/standalone/compose.yml`
-- `desktop/src-tauri/Cargo.toml`
-- `desktop/package.json`
 - `desktop/src-tauri/Cargo.lock`
+- `desktop/package.json`
+- `desktop/src-tauri/Cargo.toml`
+- `deploy/desktop/oraraksha-start.sh`
 - `deploy/standalone/compose.dev.yml`
 - `desktop/ui/index.html`
-- `deploy/desktop/oraraksha-start.sh`
 - `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
 - `desktop/src-tauri/capabilities/default.json`
 - `frontend/app/composables/useLicenseStatus.ts`
 - `data/db/standalone.db`
+- `main.rs`
 - `//127.0.0.1`
 - `oraraksha-start.sh`
 - `frontend/app/pages/projects/[id]/index.vue`
-- `main.rs`
 - `backend/app/api/admin.py`
 
 ## Open questions

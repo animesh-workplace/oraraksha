@@ -28,7 +28,10 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const WSL_DISTRO: &str = "OraRaksha";
 
 #[cfg(target_os = "windows")]
-const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+const APP_VERSION: &str = match option_env!("ORARAKSHA_TAG") {
+    Some(v) if !v.is_empty() => v,
+    _ => env!("CARGO_PKG_VERSION"),
+};
 
 /// Rootfs tarball bundled inside the installer (Tauri resource) — no network download.
 #[cfg(target_os = "windows")]
