@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /oraraksha/
+Disallow: /oraraksha/api/
+Disallow: /oraraksha/projects/
+
+Sitemap: https://research.nibmg.ac.in/oraraksha/sitemap.xml

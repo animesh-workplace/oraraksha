@@ -1,6 +1,12 @@
 <script setup lang="ts">
+useSeoMeta({
+  title: 'Project Results — OraRaksha',
+  robots: 'noindex, nofollow',
+})
 import type { DagEdge, DagNode } from '~/components/WorkflowLinkerGraph.vue'
 import type { ProjectStats } from '~/components/ResultStatsGrid.vue'
+import FastqViewer from '~/components/FastqViewer.vue'
+import BamViewer from '~/components/BamViewer.vue'
 
 interface WorkflowState {
   analysis_mode: string
@@ -23,14 +29,23 @@ const logLines = ref<string[]>([])
 const autoScroll = ref(true)
 const logBox = ref<HTMLElement | null>(null)
 
-const previewOpen = ref(false)
-const previewPath = ref<string | null>(null)
 const busyAction = ref(false)
 
 const wsConnected = ref(false)
 let ws: WebSocket | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let destroyed = false
+
+// Side panel state for node file preview
+const sidePanelOpen = ref(false)
+const sidePanelFiles = ref<string[]>([])
+const sidePanelPreviewPath = ref<string | null>(null)
+const sidePanelFileKind = ref<'fastq' | 'bam' | 'pdf' | 'html' | 'table' | 'download'>('download')
+const sidePanelTableCols = ref<string[]>([])
+const sidePanelTableRows = ref<Record<string, string>[]>([])
+const sidePanelTableLoading = ref(false)
+const sidePanelTableQuery = ref('')
+const sidePanelFolderError = ref<string | null>(null)
 
 const selectedNode = computed(() =>
   wfState.value?.nodes.find((n) => n.id === selectedStageId.value) || wfState.value?.nodes[0] || null,
@@ -187,11 +202,6 @@ watch([selectedStageId, logScope], () => {
   loadLogs()
 })
 
-function openPreview(path: string) {
-  previewPath.value = path
-  previewOpen.value = true
-}
-
 async function stopRun() {
   busyAction.value = true
   try {
@@ -243,6 +253,97 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
   if (st === 'queued' || st === 'stopping') return 'warning'
   return 'neutral'
 }
+
+function getFileKind(path: string): 'fastq' | 'bam' | 'pdf' | 'html' | 'table' | 'download' {
+  const low = path.toLowerCase()
+  if (low.endsWith('.fastq.gz') || low.endsWith('.fastq') || low.endsWith('.fq.gz') || low.endsWith('.fq')) return 'fastq'
+  if (low.endsWith('.bam')) return 'bam'
+  if (low.endsWith('.pdf')) return 'pdf'
+  if (low.endsWith('.html')) return 'html'
+  if (low.endsWith('.csv') || low.endsWith('.tsv') || low.endsWith('.vcf') || low.endsWith('.vcf.gz') || low.endsWith('.bed')) return 'table'
+  return 'download'
+}
+
+function onNodeSelect(id: string) {
+  selectedStageId.value = id
+  const node = wfState.value?.nodes.find(n => n.id === id)
+  if (node) {
+    sidePanelFiles.value = node.outputs || []
+    sidePanelOpen.value = true
+    sidePanelPreviewPath.value = null
+    sidePanelTableQuery.value = ''
+    sidePanelTableCols.value = []
+    sidePanelTableRows.value = []
+    sidePanelFolderError.value = null
+  }
+}
+
+async function loadSidePanelTable() {
+  if (!sidePanelPreviewPath.value || sidePanelFileKind.value !== 'table') return
+  sidePanelTableLoading.value = true
+  try {
+    const data = await apiFetch<{ columns: string[]; rows: Record<string, string>[] }>(
+      `/projects/${projectId.value}/preview/table`,
+      { query: { path: sidePanelPreviewPath.value, limit: 200, q: sidePanelTableQuery.value } },
+    )
+    sidePanelTableCols.value = data.columns
+    sidePanelTableRows.value = data.rows
+  } finally {
+    sidePanelTableLoading.value = false
+  }
+}
+
+function previewInPanel(path: string) {
+  sidePanelPreviewPath.value = path
+  sidePanelFileKind.value = getFileKind(path)
+  if (sidePanelFileKind.value === 'table') {
+    loadSidePanelTable()
+  }
+}
+
+async function openSidePanelFolder() {
+  if (!sidePanelPreviewPath.value || !project.value?.project?.directory) return
+  sidePanelFolderError.value = null
+  const tauri = (window as any).__TAURI__
+  if (tauri?.core?.invoke) {
+    try {
+      await tauri.core.invoke('open_file_location', {
+        projectDir: project.value.project.directory,
+        relPath: sidePanelPreviewPath.value,
+      })
+    } catch (e: any) {
+      const msg = e?.message || String(e)
+      console.error('open_file_location failed:', msg)
+      sidePanelFolderError.value = msg
+    }
+  }
+}
+
+const isDesktopApp = computed(() => import.meta.client && Boolean((window as any).__TAURI__?.core?.invoke))
+
+const sidePanelFileUrl = computed(() => {
+  if (!sidePanelPreviewPath.value) return ''
+  return `${useApiBase()}/projects/${projectId.value}/files/${sidePanelPreviewPath.value}`
+})
+
+function closeSidePanel() {
+  sidePanelOpen.value = false
+  sidePanelPreviewPath.value = null
+  sidePanelTableCols.value = []
+  sidePanelTableRows.value = []
+  sidePanelTableQuery.value = ''
+  sidePanelFolderError.value = null
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onEsc)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onEsc)
+})
+function onEsc(e: KeyboardEvent) {
+  if (e.key === 'Escape') closeSidePanel()
+}
 </script>
 
 <template>
@@ -281,7 +382,7 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
           variant="soft"
           size="sm"
           icon="i-lucide-square"
-          class="h-9 px-3.5 rounded-[10px] text-[13px]"
+          class="h-9 px-3.5 rounded-[10px] text-[13px] btn-press-bounce"
           :loading="busyAction"
           @click="stopRun"
         >
@@ -291,7 +392,7 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
           v-else
           size="sm"
           icon="i-lucide-rotate-cw"
-          class="h-9 px-3.5 rounded-[10px] text-[13px] btn-primary-pro"
+          class="h-9 px-3.5 rounded-[10px] text-[13px] btn-primary-pro btn-press-bounce"
           :loading="busyAction"
           @click="rerun('resume')"
         >
@@ -303,7 +404,7 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
           color="neutral"
           size="sm"
           icon="i-lucide-refresh-cw"
-          class="h-9 px-3.5 rounded-[10px] text-[13px] btn-secondary-pro"
+          class="h-9 px-3.5 rounded-[10px] text-[13px] btn-secondary-pro btn-press-bounce"
           :loading="busyAction"
           @click="rerun('fresh')"
         >
@@ -349,7 +450,7 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
       :nodes="wfState.nodes"
       :edges="wfState.edges"
       :selected-id="selectedStageId"
-      @select="(id) => { selectedStageId = id }"
+      @select="onNodeSelect"
     />
 
     <!-- ECharts Clinical Genomics Telemetry & Results Bento Grid -->
@@ -408,10 +509,10 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
                 :key="f"
                 type="button"
                 class="w-full flex items-center justify-between gap-2 rounded-[14px] border border-slate-200/85 dark:border-slate-800 px-3.5 py-2.5 text-left text-xs font-mono hover:border-indigo-400 hover:bg-indigo-50/45 dark:hover:bg-indigo-950/30 transition cursor-pointer"
-                @click="openPreview(f)"
+                @click="onNodeSelect(selectedNode.id); previewInPanel(f)"
               >
                 <span class="truncate text-slate-800 dark:text-slate-100">{{ f }}</span>
-                <UBadge color="primary" variant="soft" size="xs">View</UBadge>
+                <UBadge :color="getFileKind(f) === 'table' ? 'primary' : getFileKind(f) === 'fastq' ? 'success' : getFileKind(f) === 'bam' ? 'info' : getFileKind(f) === 'html' ? 'purple' : 'neutral'" variant="soft" size="xs">{{ getFileKind(f).toUpperCase() }}</UBadge>
               </button>
             </div>
             <div v-else class="text-xs text-slate-500 py-4 text-center rounded-lg border border-dashed border-slate-200 dark:border-slate-800">
@@ -464,12 +565,107 @@ function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'w
       </UCard>
     </div>
 
-    <!-- 42basepairs-Style File Preview Modal -->
-    <FilePreviewModal
-      v-model:open="previewOpen"
-      :project-id="projectId"
-      :project-dir="project?.project?.directory || project?.directory"
-      :path="previewPath"
-    />
+    <!-- Side Panel for Node Outputs (Teleport to body for overlay) -->
+    <Teleport to="body">
+      <div v-if="sidePanelOpen" class="fixed inset-0 z-50" @click.self="closeSidePanel">
+        <!-- Backdrop -->
+        <div class="absolute inset-0 bg-slate-950/30 backdrop-blur-md" />
+        <!-- Panel -->
+        <div class="absolute right-0 top-0 h-full w-[60vw] max-w-[60vw] bg-white dark:bg-slate-950 shadow-2xl flex flex-col">
+          <!-- Header -->
+          <div class="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+            <div class="flex items-center gap-3">
+              <UIcon :name="sidePanelFileKind === 'table' ? 'i-lucide-table' : sidePanelFileKind === 'fastq' ? 'i-lucide-file-text' : sidePanelFileKind === 'bam' ? 'i-lucide-file-code' : sidePanelFileKind === 'html' ? 'i-lucide-file-code-2' : 'i-lucide-file'" class="h-5 w-5 text-indigo-500" />
+              <div>
+                <div class="font-semibold text-slate-900 dark:text-white truncate">{{ selectedNode?.label || 'Outputs' }}</div>
+                <div class="text-xs text-slate-500 font-mono">{{ sidePanelFiles?.length || 0 }} files</div>
+              </div>
+            </div>
+            <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-x" @click="closeSidePanel" class="btn-press-bounce" />
+          </div>
+
+          <!-- Content -->
+          <div class="flex-1 overflow-hidden flex flex-col">
+            <!-- File List -->
+            <div class="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-1.5">
+              <div v-if="sidePanelFolderError" class="text-xs text-amber-600 dark:text-amber-400 p-2 rounded bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
+                {{ sidePanelFolderError }}
+              </div>
+              <div v-if="sidePanelTableLoading" class="text-xs text-slate-500 text-center py-4">Loading table preview...</div>
+              <button
+                v-for="f in sidePanelFiles"
+                :key="f"
+                type="button"
+                class="w-full flex items-center justify-between gap-2 rounded-[12px] border border-slate-200/85 dark:border-slate-800 px-3 py-2 text-left text-xs font-mono hover:border-indigo-400 hover:bg-indigo-50/45 dark:hover:bg-indigo-950/30 transition cursor-pointer"
+                @click="previewInPanel(f)"
+              >
+                <span class="truncate text-slate-800 dark:text-slate-100">{{ f }}</span>
+                <UBadge :color="getFileKind(f) === 'table' ? 'primary' : getFileKind(f) === 'fastq' ? 'success' : getFileKind(f) === 'bam' ? 'info' : getFileKind(f) === 'html' ? 'purple' : 'neutral'" variant="soft" size="xs">{{ getFileKind(f).toUpperCase() }}</UBadge>
+              </button>
+              <div v-if="!sidePanelFiles?.length && !sidePanelFolderError" class="text-xs text-slate-500 py-4 text-center">No files found</div>
+            </div>
+
+            <!-- Preview Area -->
+            <div v-if="sidePanelPreviewPath" class="border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50">
+              <div class="flex items-center justify-between px-3 py-2 border-b border-slate-200 dark:border-slate-800">
+                <div class="flex items-center gap-2 text-xs">
+                  <UIcon :name="sidePanelFileKind === 'table' ? 'i-lucide-table' : sidePanelFileKind === 'fastq' ? 'i-lucide-file-text' : sidePanelFileKind === 'bam' ? 'i-lucide-file-code' : sidePanelFileKind === 'html' ? 'i-lucide-file-code-2' : 'i-lucide-file'" class="h-4 w-4 text-slate-500" />
+                  <span class="font-mono text-slate-700 dark:text-slate-300 truncate max-w-[200px]">{{ sidePanelPreviewPath }}</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <UButton v-if="isDesktopApp" size="xs" variant="outline" color="neutral" icon="i-lucide-folder-open" @click="openSidePanelFolder" class="h-7 px-2 btn-press-bounce" />
+                  <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-x" @click="sidePanelPreviewPath = null" class="h-7 px-2 btn-press-bounce" />
+                </div>
+              </div>
+              <div class="p-3 overflow-auto flex-1 min-h-[200px] max-h-[400px]">
+                <!-- FASTQ Preview -->
+                <FastqViewer v-if="sidePanelFileKind === 'fastq'" :project-id="projectId" :project-dir="project?.project?.directory || project?.directory" :path="sidePanelPreviewPath" :lines="100" />
+                <!-- BAM Preview -->
+                <BamViewer v-if="sidePanelFileKind === 'bam'" :project-id="projectId" :project-dir="project?.project?.directory || project?.directory" :path="sidePanelPreviewPath" :lines="100" />
+                <!-- Table Preview -->
+                <div v-if="sidePanelFileKind === 'table'">
+                  <div v-if="sidePanelTableLoading" class="flex items-center justify-center h-64 text-slate-500">Loading...</div>
+                  <div v-else-if="sidePanelTableCols.length && sidePanelTableRows.length" class="overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
+                    <table class="w-full text-xs font-mono">
+                      <thead class="sticky top-0 bg-slate-100 dark:bg-slate-800">
+                        <tr>
+                          <th v-for="col in sidePanelTableCols" :key="col" class="px-2 py-1 text-left font-semibold text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">{{ col }}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="(row, ri) in sidePanelTableRows" :key="ri" :class="ri % 2 === 0 ? 'bg-white dark:bg-slate-950' : 'bg-slate-50 dark:bg-slate-900'">
+                          <td v-for="(cell, ci) in row" :key="ci" class="px-2 py-1 border-b border-slate-100 dark:border-slate-800 text-slate-800 dark:text-slate-200">{{ cell }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    <div class="px-3 py-2 text-xs text-slate-500 border-t border-slate-200 dark:border-slate-700">
+                      Showing {{ sidePanelTableRows.length }} of {{ sidePanelTableQuery?.total_rows || sidePanelTableRows.length }} rows
+                    </div>
+                  </div>
+                  <div v-else class="text-slate-500 text-center py-8">No data to preview</div>
+                </div>
+                <!-- HTML/PDF Preview -->
+                <iframe v-if="sidePanelFileKind === 'html'" :src="sidePanelFileUrl" class="w-full h-full min-h-[400px] border-0 rounded-lg" />
+                <div v-if="sidePanelFileKind === 'pdf'" class="flex items-center justify-center h-64 text-slate-500">
+                  <div class="text-center">
+                    <UIcon name="i-lucide-file-type" class="h-12 w-12 mx-auto mb-2 text-slate-400" />
+                    <p>PDF preview not available inline.</p>
+                    <UButton size="sm" color="primary" class="mt-2 btn-press-bounce" @click="window.open(sidePanelFileUrl, '_blank')">Open in New Tab</UButton>
+                  </div>
+                </div>
+                <!-- Other files -->
+                <div v-if="!['fastq','bam','table','html','pdf'].includes(sidePanelFileKind)" class="flex items-center justify-center h-64 text-slate-500">
+                  <div class="text-center">
+                    <UIcon name="i-lucide-file" class="h-12 w-12 mx-auto mb-2 text-slate-400" />
+                    <p>Preview not available for this file type.</p>
+                    <UButton size="sm" color="primary" class="mt-2 btn-press-bounce" @click="window.open(sidePanelFileUrl, '_blank')">Download / Open</UButton>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>

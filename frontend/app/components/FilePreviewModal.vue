@@ -81,7 +81,7 @@ watch(() => [props.open, props.path], () => {
     v-model:open="isOpen"
     side="right"
     :title="path || 'File Preview'"
-    :ui="{ content: 'w-[92vw] max-w-[92vw] sm:max-w-[92vw]' }"
+    :ui="{ content: 'w-[60vw] max-w-[60vw] sm:max-w-[60vw]', overlay: 'backdrop-blur-sm bg-slate-900/40' }"
   >
     <template #body>
       <div v-if="path" class="h-full flex flex-col gap-3">
@@ -93,6 +93,7 @@ watch(() => [props.open, props.path], () => {
             variant="outline"
             color="neutral"
             icon="i-lucide-folder-open"
+            class="btn-press-bounce"
             @click="openFolder"
           >
             Open Folder
@@ -107,9 +108,18 @@ watch(() => [props.open, props.path], () => {
             variant="outline"
             color="neutral"
             icon="i-lucide-download"
+            class="btn-press-bounce"
           >
             Download
           </UButton>
+          <UButton
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-x"
+            class="btn-press-bounce"
+            @click="isOpen = false"
+          />
         </div>
 
         <FastqViewer v-if="fileKind === 'fastq'" :project-id="projectId" :path="path" />
@@ -118,7 +128,7 @@ watch(() => [props.open, props.path], () => {
         <div v-else-if="fileKind === 'table'" class="space-y-3">
           <div class="flex gap-2">
             <UInput v-model="tableQuery" placeholder="Search variants, genes, coordinates..." class="flex-1" @keydown.enter="loadTable" />
-            <UButton size="sm" color="primary" @click="loadTable">Search</UButton>
+            <UButton size="sm" color="primary" class="btn-press-bounce" @click="loadTable">Search</UButton>
           </div>
           <div v-if="tableLoading" class="py-8 text-center text-sm text-slate-500">Loading rows...</div>
           <div v-else class="max-h-[78vh] overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
