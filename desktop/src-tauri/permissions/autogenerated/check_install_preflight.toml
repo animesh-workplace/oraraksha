@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-check-install-preflight"
+description = "Enables the check_install_preflight command without any pre-configured scope."
+commands.allow = ["check_install_preflight"]
+
+[[permission]]
+identifier = "deny-check-install-preflight"
+description = "Denies the check_install_preflight command without any pre-configured scope."
+commands.deny = ["check_install_preflight"]

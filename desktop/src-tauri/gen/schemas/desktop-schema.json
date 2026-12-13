@@ -177,6 +177,138 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the activate_license command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-activate-license",
+          "markdownDescription": "Enables the activate_license command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the backup_database command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-backup-database",
+          "markdownDescription": "Enables the backup_database command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bootstrap_oraraksha command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bootstrap-oraraksha",
+          "markdownDescription": "Enables the bootstrap_oraraksha command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the check_install_preflight command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-check-install-preflight",
+          "markdownDescription": "Enables the check_install_preflight command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the confirm_install_root command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-confirm-install-root",
+          "markdownDescription": "Enables the confirm_install_root command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the get_bootstrap_logs command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-bootstrap-logs",
+          "markdownDescription": "Enables the get_bootstrap_logs command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the license_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-license-status",
+          "markdownDescription": "Enables the license_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_file_location command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-file-location",
+          "markdownDescription": "Enables the open_file_location command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pick_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pick-folder",
+          "markdownDescription": "Enables the pick_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_text_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-text-file",
+          "markdownDescription": "Enables the save_text_file command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_resources_dir command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-resources-dir",
+          "markdownDescription": "Enables the set_resources_dir command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the activate_license command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-activate-license",
+          "markdownDescription": "Denies the activate_license command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the backup_database command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-backup-database",
+          "markdownDescription": "Denies the backup_database command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bootstrap_oraraksha command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bootstrap-oraraksha",
+          "markdownDescription": "Denies the bootstrap_oraraksha command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the check_install_preflight command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-check-install-preflight",
+          "markdownDescription": "Denies the check_install_preflight command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the confirm_install_root command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-confirm-install-root",
+          "markdownDescription": "Denies the confirm_install_root command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_bootstrap_logs command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-bootstrap-logs",
+          "markdownDescription": "Denies the get_bootstrap_logs command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the license_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-license-status",
+          "markdownDescription": "Denies the license_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_file_location command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-file-location",
+          "markdownDescription": "Denies the open_file_location command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pick_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pick-folder",
+          "markdownDescription": "Denies the pick_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_text_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-text-file",
+          "markdownDescription": "Denies the save_text_file command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_resources_dir command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-resources-dir",
+          "markdownDescription": "Denies the set_resources_dir command without any pre-configured scope."
+        },
+        {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",
           "type": "string",
           "const": "core:default",

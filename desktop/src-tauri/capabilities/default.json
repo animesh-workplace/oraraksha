@@ -6,7 +6,18 @@
   "permissions": [
     "core:default",
     "core:event:default",
-    "dialog:default"
+    "dialog:default",
+    "allow-pick-folder",
+    "allow-open-file-location",
+    "allow-save-text-file",
+    "allow-check-install-preflight",
+    "allow-confirm-install-root",
+    "allow-set-resources-dir",
+    "allow-backup-database",
+    "allow-bootstrap-oraraksha",
+    "allow-license-status",
+    "allow-activate-license",
+    "allow-get-bootstrap-logs"
   ],
   "remote": {
     "urls": [

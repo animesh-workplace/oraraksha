@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bootstrap-oraraksha"
+description = "Enables the bootstrap_oraraksha command without any pre-configured scope."
+commands.allow = ["bootstrap_oraraksha"]
+
+[[permission]]
+identifier = "deny-bootstrap-oraraksha"
+description = "Denies the bootstrap_oraraksha command without any pre-configured scope."
+commands.deny = ["bootstrap_oraraksha"]
