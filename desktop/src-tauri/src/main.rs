@@ -1225,13 +1225,15 @@ fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
     let host_home = dirs::home_dir().ok_or("Missing home dir")?;
     let path_env = augmented_path(&bin_dir);
 
-    emit_step(app, 1, "active", "Checking for Podman or Docker...");
-    let runtime = if cmd_ok("podman", &["--version"], &path_env) {
+    emit_step(app, 1, "active", "Checking for Docker or Podman...");
+    let runtime = if cmd_ok("docker", &["info"], &path_env) {
+        "docker"
+    } else if cmd_ok("podman", &["--version"], &path_env) {
         "podman"
     } else if cmd_ok("docker", &["--version"], &path_env) {
         "docker"
     } else {
-        let msg = "Podman or Docker not found. Install Podman (https://podman.io) or Docker and click Retry.".to_string();
+        let msg = "Docker or Podman not found. Install Docker or Podman and click Retry.".to_string();
         emit_step(app, 1, "error", &msg);
         return Err(msg);
     };
