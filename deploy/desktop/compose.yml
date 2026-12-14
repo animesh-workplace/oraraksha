@@ -33,6 +33,8 @@ services:
     environment:
       API_PREFIX: "/api"
       HOME: "/home/appuser"
+      USER: "appuser"
+      LOGNAME: "appuser"
       COOKIE_PATH: "/"
       COOKIE_SECURE: "false"
       AUTH_DISABLED: "true"
@@ -83,6 +85,8 @@ services:
     environment:
       API_PREFIX: "/api"
       HOME: "/home/appuser"
+      USER: "appuser"
+      LOGNAME: "appuser"
       AUTH_DISABLED: "true"
       RUNNER_MODE: "celery"
       REDIS_URL: "redis://redis:6379/0"
