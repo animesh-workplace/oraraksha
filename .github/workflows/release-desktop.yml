@@ -1,4 +1,4 @@
-name: Build OraRaksha Desktop (DEV, Windows)
+name: Build OraRaksha Desktop (DEV, Windows & Linux)
 
 # DEV channel only: the installer is compiled against the local/dev server (ORARAKSHA_ENV=local,
 # http://10.10.6.80). Push a tag like `v0.3.0-dev.1` (or run manually) to build and create a
@@ -12,7 +12,22 @@ permissions:
   contents: write
 
 jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Ensure pre-release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
+          TITLE: "OraRaksha DEV ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --prerelease --title "$TITLE" --notes "DEV build for manual testing (points at the dev server 10.10.6.80). Requires an access key. Bundles the WSL2 runtime and rclone, and mounts reference data read-only from the RustFS bucket."
+
   build-wsl-rootfs:
+    needs: [prepare-release]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -82,7 +97,7 @@ jobs:
           prerelease: true
 
   build-tauri-linux:
-    needs: [build-tauri]
+    needs: [prepare-release]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
