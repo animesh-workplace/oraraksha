@@ -28,9 +28,12 @@ services:
     image: ghcr.io/animesh-workplace/oraraksha-core:${ORARAKSHA_IMAGE_TAG:-latest}
     platform: linux/amd64
     container_name: oraraksha-desktop-api
+    user: "${CONTAINER_UID:-1000}:${CONTAINER_GID:-1000}"
     restart: unless-stopped
     environment:
+      HOME: "/home/appuser"
       API_PREFIX: "/api"
+      HOME: "/home/appuser"
       COOKIE_PATH: "/"
       COOKIE_SECURE: "false"
       AUTH_DISABLED: "true"
@@ -67,6 +70,7 @@ services:
     image: ghcr.io/animesh-workplace/oraraksha-core:${ORARAKSHA_IMAGE_TAG:-latest}
     platform: linux/amd64
     container_name: oraraksha-desktop-worker
+    user: "${CONTAINER_UID:-1000}:${CONTAINER_GID:-1000}"
     restart: unless-stopped
     command:
       - "/app/workflow/.pixi/envs/default/bin/celery"
@@ -79,6 +83,7 @@ services:
       - "--prefetch-multiplier=1"
     environment:
       API_PREFIX: "/api"
+      HOME: "/home/appuser"
       AUTH_DISABLED: "true"
       RUNNER_MODE: "celery"
       REDIS_URL: "redis://redis:6379/0"
