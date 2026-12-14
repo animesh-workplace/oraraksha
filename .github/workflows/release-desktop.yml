@@ -56,16 +56,6 @@ jobs:
           ls -l oraraksha-wsl-rootfs.tar.gz
           test "$(stat -c %s oraraksha-wsl-rootfs.tar.gz)" -lt 1800000000
 
-      - name: Download rclone 1.76.0 for macOS
-        run: |
-          mkdir -p desktop/src-tauri/bin
-          ARCH="$(uname -m)"
-          if [ "$ARCH" = "arm64" ]; then RCLONE_ARCH="osx-arm64"; else RCLONE_ARCH="osx-amd64"; fi
-          curl -fsSL -o /tmp/rclone.zip "https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-${RCLONE_ARCH}.zip"
-          unzip -j /tmp/rclone.zip "*/rclone" -d desktop/src-tauri/bin
-          chmod +x desktop/src-tauri/bin/rclone
-          rm -f /tmp/rclone.zip
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -112,16 +102,6 @@ jobs:
           mkdir -p desktop/src-tauri/bin
           curl -fsSL -o /tmp/rclone.zip "https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-linux-amd64.zip"
           echo "b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7  /tmp/rclone.zip" | sha256sum -c -
-          unzip -j /tmp/rclone.zip "*/rclone" -d desktop/src-tauri/bin
-          chmod +x desktop/src-tauri/bin/rclone
-          rm -f /tmp/rclone.zip
-
-      - name: Download rclone 1.76.0 for macOS
-        run: |
-          mkdir -p desktop/src-tauri/bin
-          ARCH="$(uname -m)"
-          if [ "$ARCH" = "arm64" ]; then RCLONE_ARCH="osx-arm64"; else RCLONE_ARCH="osx-amd64"; fi
-          curl -fsSL -o /tmp/rclone.zip "https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-${RCLONE_ARCH}.zip"
           unzip -j /tmp/rclone.zip "*/rclone" -d desktop/src-tauri/bin
           chmod +x desktop/src-tauri/bin/rclone
           rm -f /tmp/rclone.zip
