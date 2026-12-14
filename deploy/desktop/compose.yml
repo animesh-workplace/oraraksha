@@ -31,7 +31,6 @@ services:
     user: "${CONTAINER_UID:-1000}:${CONTAINER_GID:-1000}"
     restart: unless-stopped
     environment:
-      HOME: "/home/appuser"
       API_PREFIX: "/api"
       HOME: "/home/appuser"
       COOKIE_PATH: "/"
