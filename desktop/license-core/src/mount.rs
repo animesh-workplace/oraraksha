@@ -44,26 +44,43 @@ pub struct MountSpec<'a> {
 
 /// `(args, env)` for `rclone mount`. Read-only; 0555 perms so bundled tools (e.g. mapinsights) stay executable.
 pub fn rclone_mount(s: &MountSpec<'_>) -> (Vec<String>, Vec<(String, String)>) {
-    let args = vec![
-        "mount".to_string(),
+    rclone_mount_opts(s, true, false)
+}
+
+/// Platform-aware rclone mount builder (`nfsmount` for macOS without macFUSE; optional `--allow-other` on Linux).
+pub fn rclone_mount_opts(
+    s: &MountSpec<'_>,
+    allow_other: bool,
+    use_nfsmount: bool,
+) -> (Vec<String>, Vec<(String, String)>) {
+    let mut args = vec![
+        if use_nfsmount { "nfsmount" } else { "mount" }.to_string(),
         format!(":s3:{}", s.env.bucket()),
         s.mount_point.to_string(),
         "--read-only".into(),
-        "--allow-other".into(),
+    ];
+    if !use_nfsmount {
+        if allow_other {
+            args.push("--allow-other".into());
+        }
+        args.extend([
+            "--file-perms".into(),
+            "0555".into(),
+            "--dir-perms".into(),
+            "0555".into(),
+        ]);
+    }
+    args.extend([
         "--vfs-cache-mode".into(),
         "full".into(),
         "--vfs-cache-max-size".into(),
         s.cache_max.to_string(),
         "--cache-dir".into(),
         s.cache_dir.to_string(),
-        "--file-perms".into(),
-        "0555".into(),
-        "--dir-perms".into(),
-        "0555".into(),
         "--daemon".into(),
         "--daemon-wait".into(),
         "30s".into(),
-    ];
+    ]);
     let env = vec![
         ("RCLONE_S3_PROVIDER".into(), "Other".into()),
         ("RCLONE_S3_ENDPOINT".into(), s.env.origin().to_string()),
