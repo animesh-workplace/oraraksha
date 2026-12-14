@@ -34,6 +34,8 @@ services:
       COOKIE_PATH: "/"
       COOKIE_SECURE: "false"
       AUTH_DISABLED: "true"
+      LICENSE_ENFORCE: "${LICENSE_ENFORCE:-true}"
+      LICENSE_FILE: "/app/data/.tmp/license.json"
       RUNNER_MODE: "celery"
       REDIS_URL: "redis://redis:6379/0"
       DATABASE_URL: "sqlite:////app/data/db/standalone.db"

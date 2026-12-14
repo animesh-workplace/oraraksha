@@ -1,4 +1,3 @@
-#![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 //! Tauri-side glue for access-key licensing and the hidden RustFS bucket mount.
 //!
 //! * The activation key is never stored: only the signed lease (not secret) is persisted.
@@ -262,8 +261,145 @@ pub fn mount_script() -> String {
     )
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub fn unmount_script() -> String {
     format!("mountpoint -q '{MOUNT_POINT}' && (fusermount3 -uz '{MOUNT_POINT}' || umount -l '{MOUNT_POINT}') || true")
+}
+
+// ----- Linux / macOS host-side rclone mount helpers -----
+
+#[cfg(not(target_os = "windows"))]
+pub fn unix_mount_point() -> PathBuf {
+    config_dir().join("mnt")
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn unix_cache_dir() -> PathBuf {
+    config_dir().join("rclone-cache")
+}
+
+#[cfg(not(target_os = "windows"))]
+fn unix_run_dir() -> PathBuf {
+    config_dir().join("run")
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn unix_install_creds(creds: &BucketCredentials) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let run_dir = unix_run_dir();
+    fs::create_dir_all(&run_dir).map_err(|e| e.to_string())?;
+    let _ = fs::set_permissions(&run_dir, fs::Permissions::from_mode(0o700));
+
+    let cred_path = run_dir.join("cred.json");
+    let cred_tmp = run_dir.join("cred.json.new");
+    fs::write(&cred_tmp, mount::credential_process_json(creds)).map_err(|e| e.to_string())?;
+    let _ = fs::set_permissions(&cred_tmp, fs::Permissions::from_mode(0o600));
+    fs::rename(&cred_tmp, &cred_path).map_err(|e| e.to_string())?;
+
+    let aws_cfg = mount::aws_config(PROFILE, &cred_path.to_string_lossy());
+    let aws_path = run_dir.join("aws-config");
+    fs::write(&aws_path, aws_cfg).map_err(|e| e.to_string())?;
+    let _ = fs::set_permissions(&aws_path, fs::Permissions::from_mode(0o600));
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn unix_is_mounted(mp: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        return std::process::Command::new("mountpoint")
+            .args(["-q", &mp.to_string_lossy()])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let target = mp.to_string_lossy().to_string();
+        return std::process::Command::new("mount")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).contains(&target))
+            .unwrap_or(false);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn unix_mount(rclone_bin: &str) -> Result<PathBuf, String> {
+    let mp = unix_mount_point();
+    let cache = unix_cache_dir();
+    fs::create_dir_all(&mp).map_err(|e| format!("Cannot create mount point '{}': {e}", mp.display()))?;
+    fs::create_dir_all(&cache).map_err(|e| format!("Cannot create rclone cache '{}': {e}", cache.display()))?;
+
+    if unix_is_mounted(&mp) {
+        return Ok(mp);
+    }
+
+    let aws_path = unix_run_dir().join("aws-config");
+    let mp_s = mp.to_string_lossy().to_string();
+    let cache_s = cache.to_string_lossy().to_string();
+    let aws_s = aws_path.to_string_lossy().to_string();
+    let allow_other = cfg!(target_os = "linux")
+        && fs::read_to_string("/etc/fuse.conf")
+            .map(|c| c.lines().any(|l| l.trim() == "user_allow_other"))
+            .unwrap_or(false);
+    let use_nfsmount = cfg!(target_os = "macos");
+
+    let spec = MountSpec {
+        env: env(),
+        mount_point: &mp_s,
+        cache_dir: &cache_s,
+        cache_max: CACHE_MAX,
+        aws_config_file: &aws_s,
+        profile: PROFILE,
+    };
+    let (args, envs) = mount::rclone_mount_opts(&spec, allow_other, use_nfsmount);
+
+    let mut cmd = std::process::Command::new(rclone_bin);
+    cmd.args(&args);
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    let out = cmd.output().map_err(|e| format!("Failed to run rclone ('{rclone_bin}'): {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("rclone mount failed: {}", stderr.trim()));
+    }
+    if !unix_is_mounted(&mp) {
+        return Err(format!("rclone exited cleanly but '{}' is not mounted.", mp.display()));
+    }
+    let _ = fs::read_dir(&mp).map_err(|e| format!("Mounted bucket unreadable at '{}': {e}", mp.display()))?;
+    Ok(mp)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn unix_unmount() {
+    let mp = unix_mount_point();
+    if !unix_is_mounted(&mp) {
+        return;
+    }
+    let mp_s = mp.to_string_lossy().to_string();
+    #[cfg(target_os = "linux")]
+    {
+        if !std::process::Command::new("fusermount3")
+            .args(["-uz", &mp_s])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+        {
+            let _ = std::process::Command::new("fusermount").args(["-uz", &mp_s]).status();
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if !std::process::Command::new("umount")
+            .arg(&mp_s)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+        {
+            let _ = std::process::Command::new("diskutil").args(["unmount", "force", &mp_s]).status();
+        }
+    }
 }
 
 #[cfg(test)]

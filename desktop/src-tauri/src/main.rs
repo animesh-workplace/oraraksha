@@ -794,7 +794,6 @@ fn mount_references(app: &AppHandle, _root: &Path, lic: &licensing::Ensured) -> 
 }
 
 /// Renew lease + bucket credentials in the background (half-way through the lease/credential life).
-#[cfg(target_os = "windows")]
 fn spawn_license_refresh(app: AppHandle, root: PathBuf) {
     use std::sync::atomic::{AtomicBool, Ordering};
     static STARTED: AtomicBool = AtomicBool::new(false);
@@ -806,7 +805,12 @@ fn spawn_license_refresh(app: AppHandle, root: PathBuf) {
         match licensing::ensure() {
             Ok(l) => {
                 if let Some(c) = &l.credentials {
+                    #[cfg(target_os = "windows")]
                     if let Err(e) = push_credentials(c) {
+                        emit_log(&app, format!("Credential refresh failed: {e}"));
+                    }
+                    #[cfg(not(target_os = "windows"))]
+                    if let Err(e) = licensing::unix_install_creds(c) {
                         emit_log(&app, format!("Credential refresh failed: {e}"));
                     }
                 }
@@ -817,7 +821,10 @@ fn spawn_license_refresh(app: AppHandle, root: PathBuf) {
                 // Revoked/expired: detach the bucket; running analyses finish from cache or fail,
                 // new ones are blocked by the backend gate.
                 emit_log(&app, format!("License no longer valid: {e}. Detaching reference data."));
+                #[cfg(target_os = "windows")]
                 let _ = wsl_root_script(&licensing::unmount_script(), "");
+                #[cfg(not(target_os = "windows"))]
+                licensing::unix_unmount();
                 let _ = app.emit("license-status", licensing::status());
             }
             Err(e) => emit_log(&app, format!("License refresh skipped: {e}")),
@@ -1184,14 +1191,37 @@ fn cmd_ok(bin: &str, args: &[&str], path_env: &str) -> bool {
 }
 
 #[cfg(not(target_os = "windows"))]
+fn resolve_rclone_bin(app: &AppHandle, path_env: &str) -> String {
+    if let Ok(res_dir) = app.path().resource_dir() {
+        for cand in [res_dir.join("bin").join("rclone"), res_dir.join("rclone")] {
+            if cand.is_file() {
+                return cand.to_string_lossy().to_string();
+            }
+        }
+    }
+    if cmd_ok("rclone", &["version"], path_env) {
+        return "rclone".to_string();
+    }
+    "rclone".to_string()
+}
+
+#[cfg(not(target_os = "windows"))]
 fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
+    emit_step(app, 1, "active", "Checking access key...");
+    let lic = match licensing::ensure() {
+        Ok(l) => l,
+        Err(e) => {
+            emit_step(app, 1, "error", &e);
+            return Err(e);
+        }
+    };
     let root = oraraksha_home(app)?;
     ensure_install_subdirs(&root)?;
+    if let Err(e) = licensing::write_backend_lease(&root, &lic.stored) {
+        emit_log(app, format!("Warning: could not persist backend lease: {e}"));
+    }
     let bin_dir = root.join("bin");
     let data_dir = root.join("data");
-    let (res_dir, _) = resolve_resources_dir(app, &root);
-    fs::create_dir_all(&res_dir)
-        .map_err(|e| format!("Cannot create resources folder '{}': {e}", res_dir.display()))?;
     let host_home = dirs::home_dir().ok_or("Missing home dir")?;
     let path_env = augmented_path(&bin_dir);
 
@@ -1235,27 +1265,31 @@ fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
         let _ = save_config(app, &cfg);
     }
 
-    let ref_fa = res_dir.join("hg38/GRCh38.p14.genome.fa");
-    if !ref_fa.exists() {
-        emit_step(app, 3, "active", format!("Downloading hg38 + ANNOVAR to {}...", res_dir.display()));
-        let mut sync_cmd = if cmd_ok("hf", &["--version"], &path_env) {
-            let mut c = new_cmd("hf");
-            c.args(["buckets", "sync", HF_BUCKET]);
-            c
-        } else {
-            let mut c = new_cmd("uvx");
-            c.args(["--from", "huggingface_hub[cli]", "hf", "buckets", "sync", HF_BUCKET]);
-            c
-        };
-        sync_cmd.arg(&res_dir).env("PATH", &path_env);
-        if let Err(e) = run_streaming(app, sync_cmd) {
-            emit_step(app, 3, "error", &e);
-            return Err(e);
+    emit_step(app, 3, "active", "Verifying access key and mounting reference data...");
+    match &lic.credentials {
+        Some(c) => {
+            if let Err(e) = licensing::unix_install_creds(c) {
+                emit_step(app, 3, "error", &e);
+                return Err(e);
+            }
         }
-        emit_step(app, 3, "done", "Reference genomes & ANNOVAR synced");
-    } else {
-        emit_step(app, 3, "done", "Reference genomes already installed locally");
+        None => emit_log(app, "Offline: using previously issued bucket credentials if still valid."),
     }
+    let rclone_bin = resolve_rclone_bin(app, &path_env);
+    let res_dir = match licensing::unix_mount(&rclone_bin) {
+        Ok(mp) => mp,
+        Err(e) if lic.offline => {
+            emit_log(app, format!("Reference data not mounted while offline: {e}"));
+            licensing::unix_mount_point()
+        }
+        Err(e) => {
+            let msg = format!("Could not mount reference data: {e}");
+            emit_step(app, 3, "error", &msg);
+            return Err(msg);
+        }
+    };
+    emit_step(app, 3, "done", "Reference data mounted (read-only)");
+    spawn_license_refresh(app.clone(), root.clone());
 
     emit_step(app, 4, "active", "Pulling & starting OraRaksha services...");
     let compose_path = app
@@ -1486,6 +1520,8 @@ fn main() {
                     }
                 }
             }
+            #[cfg(not(target_os = "windows"))]
+            licensing::unix_unmount();
         }
     });
 }

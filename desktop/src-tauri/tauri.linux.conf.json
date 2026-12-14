@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "../../deploy/desktop/compose.yml": "compose.yml",
+      "bin/*": "bin/"
+    }
+  }
+}
