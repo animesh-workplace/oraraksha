@@ -328,12 +328,55 @@ pub fn unix_is_mounted(mp: &Path) -> bool {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub fn ensure_linux_fuse_allow_other() -> Result<(), String> {
+    let has = fs::read_to_string("/etc/fuse.conf")
+        .map(|c| c.lines().any(|l| l.trim() == "user_allow_other"))
+        .unwrap_or(false);
+    if has {
+        return Ok(());
+    }
+    let ok = std::process::Command::new("pkexec")
+        .args([
+            "sh",
+            "-c",
+            "grep -q '^user_allow_other' /etc/fuse.conf 2>/dev/null || printf '\\nuser_allow_other\\n' >> /etc/fuse.conf",
+        ])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if ok {
+        return Ok(());
+    }
+    Err(
+        "Docker needs 'user_allow_other' in /etc/fuse.conf to read the mounted reference bucket.\nRun once in a terminal, then click Retry:\n  echo user_allow_other | sudo tee -a /etc/fuse.conf"
+            .to_string(),
+    )
+}
+
 #[cfg(not(target_os = "windows"))]
-pub fn unix_mount(rclone_bin: &str) -> Result<PathBuf, String> {
+pub fn unix_mount(rclone_bin: &str, need_allow_other: bool) -> Result<PathBuf, String> {
     let mp = unix_mount_point();
     let cache = unix_cache_dir();
     fs::create_dir_all(&mp).map_err(|e| format!("Cannot create mount point '{}': {e}", mp.display()))?;
     fs::create_dir_all(&cache).map_err(|e| format!("Cannot create rclone cache '{}': {e}", cache.display()))?;
+
+    #[cfg(target_os = "linux")]
+    if need_allow_other {
+        ensure_linux_fuse_allow_other()?;
+        // If mounted earlier without allow_other, unmount so we remount with --allow-other.
+        if unix_is_mounted(&mp) {
+            let has_allow = fs::read_to_string("/proc/mounts")
+                .map(|m| {
+                    let mp_s = mp.to_string_lossy();
+                    m.lines().any(|l| l.contains(mp_s.as_ref()) && l.contains("allow_other"))
+                })
+                .unwrap_or(false);
+            if !has_allow {
+                unix_unmount();
+            }
+        }
+    }
 
     if unix_is_mounted(&mp) {
         return Ok(mp);
@@ -344,9 +387,10 @@ pub fn unix_mount(rclone_bin: &str) -> Result<PathBuf, String> {
     let cache_s = cache.to_string_lossy().to_string();
     let aws_s = aws_path.to_string_lossy().to_string();
     let allow_other = cfg!(target_os = "linux")
-        && fs::read_to_string("/etc/fuse.conf")
-            .map(|c| c.lines().any(|l| l.trim() == "user_allow_other"))
-            .unwrap_or(false);
+        && (need_allow_other
+            || fs::read_to_string("/etc/fuse.conf")
+                .map(|c| c.lines().any(|l| l.trim() == "user_allow_other"))
+                .unwrap_or(false));
     let use_nfsmount = cfg!(target_os = "macos");
 
     let spec = MountSpec {

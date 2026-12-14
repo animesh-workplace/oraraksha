@@ -33,8 +33,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Access-key administration lives in a separate Nuxt app (admin-frontend/ at /oraraksha/admin/ on port 8005) rather than inside frontend/. Even when AUTH_DISABLED=true in standalone/dev mode, /admin/keys endpoints require a valid env-admin bearer token (credentials loaded via .env.admin to avoid... [backend/app/api/admin.py]
 
 ## Notes
-- New feature: feat(frontend,desktop,ci): replace results Download with Open Folder, draggable Files/Logs dock, skeleton loader, and ad [frontend/app/composables/useFileViewer.ts]
-- Commit c028460: feat(frontend,desktop,ci): replace results Download with Open Folder, draggable Files/Logs dock, skeleton loader, and add Linux/macOS CI builds (files...
 - Re-enabled tag-only push trigger (v*) in release-images.yml for Linux and macOS compose GHCR images
 - Commit 5a00497: ci: trigger GHCR image builds on v* tags for Linux and macOS (files: .github/workflows/release-images.yml)
 - Commit b762ace: ci: add explicit contents:write permissions to desktop release jobs (files: .github/workflows/release-desktop.yml)
@@ -43,15 +41,17 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit 47e2863: feat(desktop,ci): wire access-key gate and bundled rclone mount/nfsmount for Linux and macOS (files: .github/workflows/release-desktop.yml,deploy/desktop/compose.yml,desktop/license-core/src/mount.rs,desktop/src-tauri/bin/.gitkeep,desktop/src-tauri/src/licensing.rs,desktop/src-tau...
 - Commit 3618456: ci: keep macOS rclone download step only in build-tauri-macos (files: .github/workflows/release-desktop.yml)
 - Silenced 5 Linux/macOS dead_code warnings in licensing.rs and preferred running Docker daemon over Podman in bootstrap_unix_containers to avoid rootless pasta /dev/net/tun errors
+- Commit 7f1389d: fix(desktop): prefer running Docker daemon on Linux/macOS and silence non-Windows warnings (files: desktop/src-tauri/src/licensing.rs,desktop/src-tauri/src/main.rs)
+- Pinned Linux/macOS compose ORARAKSHA_IMAGE_TAG to ORARAKSHA_TAG (release tag) in main.rs and passed NUXT_PUBLIC_DESKTOP_MODE=true + NUXT_PUBLIC_APP_VERSION in Dockerfile.web/release-images.yml so Linux/macOS never reuse stale :latest local images
 
 ## Key files
 - `frontend/app/pages/index.vue`
 - `desktop/src-tauri/src/main.rs`
 - `desktop/src-tauri/tauri.conf.json`
 - `deploy/standalone/compose.yml`
+- `desktop/package.json`
 - `desktop/src-tauri/Cargo.toml`
 - `desktop/src-tauri/Cargo.lock`
-- `desktop/package.json`
 - `.github/workflows/release-desktop.yml`
 - `deploy/desktop/oraraksha-start.sh`
 - `deploy/standalone/compose.dev.yml`
@@ -60,10 +60,10 @@ Replace this placeholder with a concise description of what this project does, w
 - `frontend/app/layouts/default.vue`
 - `desktop/src-tauri/capabilities/default.json`
 - `main.rs`
+- `desktop/src-tauri/src/licensing.rs`
 - `frontend/app/composables/useLicenseStatus.ts`
 - `data/db/standalone.db`
 - `deploy/desktop/compose.yml`
-- `frontend/nuxt.config.ts`
 - `frontend/app/pages/projects/[id]/index.vue`
 
 ## Open questions

@@ -1278,7 +1278,8 @@ fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
         None => emit_log(app, "Offline: using previously issued bucket credentials if still valid."),
     }
     let rclone_bin = resolve_rclone_bin(app, &path_env);
-    let res_dir = match licensing::unix_mount(&rclone_bin) {
+    let need_allow_other = cfg!(target_os = "linux") && runtime == "docker";
+    let res_dir = match licensing::unix_mount(&rclone_bin, need_allow_other) {
         Ok(mp) => mp,
         Err(e) if lic.offline => {
             emit_log(app, format!("Reference data not mounted while offline: {e}"));
@@ -1316,9 +1317,13 @@ fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
         (web_port, api_port)
     };
 
+    let image_tag = option_env!("ORARAKSHA_TAG")
+        .filter(|s| !s.is_empty())
+        .unwrap_or("latest");
     let mut up = new_cmd(runtime);
     up.args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "up", "-d"])
         .env("PATH", &path_env)
+        .env("ORARAKSHA_IMAGE_TAG", image_tag)
         .env("STANDALONE_PORT", web_port.to_string())
         .env("STANDALONE_API_PORT", api_port.to_string())
         .env("HOST_HOME", &host_home)
