@@ -1,6 +1,6 @@
 # projectmem - oraraksha
 
-_Last updated: 2026-12-13_
+_Last updated: 2026-12-14_
 
 ## Project purpose
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
@@ -33,9 +33,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Access-key administration lives in a separate Nuxt app (admin-frontend/ at /oraraksha/admin/ on port 8005) rather than inside frontend/. Even when AUTH_DISABLED=true in standalone/dev mode, /admin/keys endpoints require a valid env-admin bearer token (credentials loaded via .env.admin to avoid... [backend/app/api/admin.py]
 
 ## Notes
-- Commit 5400092: desktop: register custom commands in Tauri ACL for local webview (files: desktop/src-tauri/build.rs,desktop/src-tauri/capabilities/default.json,desktop/src-tauri/gen/schemas/acl-manifests.json,desktop/src-tauri/gen/schemas/capabilities.json,desktop/src-tauri/gen/schemas/desktop-sc...
-- Commit 6094513: fix(desktop,frontend): show verify errors on step 2 and run Celery with --pool=solo (files: deploy/desktop/oraraksha-start.sh,frontend/app/pages/index.vue)
-- Added navbar version tag badge (config.public.appVersion) wired from github.ref_name via Dockerfile.wsl ORARAKSHA_VERSION and main.rs ORARAKSHA_TAG so existing WSL2 distros also auto-extract app code on every new tag
 - New feature: feat(frontend,desktop): display release tag version in navbar and auto-upgrade WSL2 by tag [desktop/src-tauri/src/main.rs]
 - Commit ac565a5: feat(frontend,desktop): display release tag version in navbar and auto-upgrade WSL2 by tag (files: .github/workflows/release-desktop.yml,deploy/desktop/Dockerfile.wsl,desktop/src-tauri/src/main.rs,frontend/app/layouts/default.vue,frontend/nuxt.config.ts)
 - UI polish on results page: removed logScope stage/all switcher (always all logs), made Files/Logs edge dock draggable across viewport with edge-snap + localStorage persistence, and added skeleton loaders for initial DAG/telemetry loading
@@ -43,15 +40,18 @@ Replace this placeholder with a concise description of what this project does, w
 - New feature: feat(frontend,desktop,ci): replace results Download with Open Folder, draggable Files/Logs dock, skeleton loader, and ad [frontend/app/composables/useFileViewer.ts]
 - Commit c028460: feat(frontend,desktop,ci): replace results Download with Open Folder, draggable Files/Logs dock, skeleton loader, and add Linux/macOS CI builds (files...
 - Re-enabled tag-only push trigger (v*) in release-images.yml for Linux and macOS compose GHCR images
+- Commit 5a00497: ci: trigger GHCR image builds on v* tags for Linux and macOS (files: .github/workflows/release-images.yml)
+- Commit b762ace: ci: add explicit contents:write permissions to desktop release jobs (files: .github/workflows/release-desktop.yml)
+- Implemented Phase E/F Linux & macOS access-key gate + bundled rclone mount/nfsmount in licensing.rs, main.rs, mount.rs, compose.yml, tauri.{linux,macos}.conf.json, and release-desktop.yml (replacing hf buckets sync)
 
 ## Key files
 - `frontend/app/pages/index.vue`
 - `desktop/src-tauri/tauri.conf.json`
 - `desktop/src-tauri/src/main.rs`
 - `deploy/standalone/compose.yml`
-- `desktop/src-tauri/Cargo.toml`
 - `desktop/src-tauri/Cargo.lock`
 - `desktop/package.json`
+- `desktop/src-tauri/Cargo.toml`
 - `deploy/desktop/oraraksha-start.sh`
 - `deploy/standalone/compose.dev.yml`
 - `desktop/ui/index.html`
@@ -59,11 +59,11 @@ Replace this placeholder with a concise description of what this project does, w
 - `frontend/app/layouts/default.vue`
 - `.github/workflows/release-desktop.yml`
 - `desktop/src-tauri/capabilities/default.json`
+- `main.rs`
 - `frontend/app/composables/useLicenseStatus.ts`
 - `data/db/standalone.db`
 - `frontend/nuxt.config.ts`
 - `frontend/app/pages/projects/[id]/index.vue`
-- `main.rs`
 - `//127.0.0.1`
 
 ## Open questions
