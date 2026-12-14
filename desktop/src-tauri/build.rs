@@ -13,6 +13,7 @@ fn main() {
                 "license_status",
                 "activate_license",
                 "get_bootstrap_logs",
+                "read_dropped_file",
             ]),
         ),
     )

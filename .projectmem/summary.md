@@ -6,17 +6,17 @@ _Last updated: 2026-12-14_
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
 
 ## Recent issues
+- [DONE] #0036 Open Folder did not open exact folder or select file on Windows (quoted /select, arg) and Linux (AppImage LD_LIBRARY_PATH + xdg-open folder-only) [desktop/src-tauri/src/main.rs:495] (fixed)
+- [DONE] #0035 OPEN (Linux): Startup only polls TCP connect on web_port (8003) instead of api/health (8004), and config.py allowed_origins lacks fallback port 18003, causing Verify/CORS failures until page refresh [desktop/src-tauri/src/main.rs:1343] (fixed)
+- [DONE] #0034 OPEN (Linux): RunEvent::Exit unmounts rclone without stopping Docker/Podman compose stack, leaving stale FUSE mounts and forcing 18003/18004 port fallback on relaunch [desktop/src-tauri/src/main.rs:1543] (fixed)
+- [DONE] #0033 OPEN (Linux): Drag and drop fails in WebKitGTK AppImage because tauri.conf.json sets dragDropEnabled=false for Windows WebView2 [desktop/src-tauri/tauri.linux.conf.json] (fixed)
+- [DONE] #0032 Desktop setup/installing screen still showed text OR badge instead of the new OraRaksha logo [desktop/ui/index.html:180] (fixed)
+- [DONE] #0031 Snakemake crashes with KeyError: getpwuid(): uid not found when Linux container runs as non-1000 host UID [deploy/desktop/compose.yml:33] (fixed)
+- [DONE] #0030 GitHub Actions prepare-release job fails with fatal: not a git repository when running gh release without actions/checkout [.github/workflows/release-desktop.yml:25] (fixed)
+- [DONE] #0029 Linux Docker api container fails alembic upgrade head with sqlite3.OperationalError when host UID != 1000 [deploy/desktop/compose.yml] (fixed)
 - [DONE] #0028 Celery worker crashed on Windows WSL2 (leaving analyses queued) with billiard.heap.Arena FileNotFoundError because prefork tried to mmap in missing/unmounted /dev/shm or 9P TMPDIR (fixed)
 - [DONE] #0027 Verify & Continue appeared to do nothing when /verify returned ok:false because handleStepNext stayed on Step 1 while verifyResult.errors only rendered on Step 2 (fixed)
-- [DONE] #0026 Tauri v2 ACL rejected license_status (and other custom commands) from http://127.0.0.1:<port>/oraraksha/ because AppManifest::commands was not registered in build.rs and capabilities/default.json (fixed)
-- [DONE] #0025 Admin login fails because Compose interpolates the dollar signs in the PBKDF2 ADMIN_PASSWORD_HASH from the project .env, resolving the API environment variable to blank. [deploy/standalone/compose.yml] (fixed)
-- [DONE] #0024 User requires access-key administration to be a separate Nuxt app served at /oraraksha/admin/, with all admin UI removed from the standalone OraRaksha Nuxt app. [frontend/app/layouts/default.vue] (fixed)
-- [DONE] #0023 Admin Keys is hidden in standalone mode, while standalone key endpoints reject all calls because AUTH_DISABLED is true, preventing browser access to create/list access keys. [frontend/app/layouts/default.vue] (fixed)
-- [DONE] #0022 Access-key activation fails in browser development because the composable only calls Tauri invoke; the activation-reason textarea is not used and should be removed. [frontend/app/composables/useLicenseStatus.ts] (fixed)
-- [DONE] #0021 Windows FilePond drop does not fire because Tauri native drag/drop handler is enabled by default and replaces WebView2 HTML5 drop handling; FilePond listens for HTML5 events. [desktop/src-tauri/tauri.conf.json] (fixed)
-- [DONE] #0020 API and worker fail to start because their tmpfs mounts target /home/appuser beneath the read-only host /home bind mount. Docker cannot create the nested mountpoint. [deploy/standalone/compose.yml] (fixed)
-- [DONE] #0019 HOST_HOME is required for Compose because the host-home bind mount has no interpolation fallback, despite the container environment defaulting HOST_HOME to /home. [deploy/standalone/compose.yml] (fixed)
-- ...and 19 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 27 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - Use multi-stage Dockerfile: lightweight Python 3.11 web image and micromamba worker image with ./resources mounted :ro and TMPDIR=/app/data/.tmp.
@@ -31,38 +31,39 @@ Replace this placeholder with a concise description of what this project does, w
 - OraRaksha standalone/desktop binds web on 127.0.0.1:8003 and API on 127.0.0.1:8004 (was web+API both on 8004 in the old DispatcherMiddleware decision, evt_de7478eb6a1f4d3e9364). 8003/8004 match the nibmg-infra 8000-series portal port allocation (oraraksha=8003, oraraksha-api=8004); all... [infra/portals.env]
 - Use the built standalone Compose stack for the shared /oraraksha development route on loopback ports 8003/8004; do not expose the Nuxt HMR dev server there. [deploy/standalone/compose.yml]
 - Access-key administration lives in a separate Nuxt app (admin-frontend/ at /oraraksha/admin/ on port 8005) rather than inside frontend/. Even when AUTH_DISABLED=true in standalone/dev mode, /admin/keys endpoints require a valid env-admin bearer token (credentials loaded via .env.admin to avoid... [backend/app/api/admin.py]
+- Added Cross-OS Desktop Parity Checklist to AGENTS.md covering startup api/health readiness, RunEvent::Exit compose down before rclone unmount, relaunch port/UID idempotency, and WebView2 vs WebKitGTK drag-and-drop
 
 ## Notes
-- Silenced 5 Linux/macOS dead_code warnings in licensing.rs and preferred running Docker daemon over Podman in bootstrap_unix_containers to avoid rootless pasta /dev/net/tun errors
-- Commit 7f1389d: fix(desktop): prefer running Docker daemon on Linux/macOS and silence non-Windows warnings (files: desktop/src-tauri/src/licensing.rs,desktop/src-tauri/src/main.rs)
-- Pinned Linux/macOS compose ORARAKSHA_IMAGE_TAG to ORARAKSHA_TAG (release tag) in main.rs and passed NUXT_PUBLIC_DESKTOP_MODE=true + NUXT_PUBLIC_APP_VERSION in Dockerfile.web/release-images.yml so Linux/macOS never reuse stale :latest local images
-- Commit 75e0fd8: fix(desktop,ci): auto-enable Linux user_allow_other, pin GHCR tag, pass desktop frontend build args, and use Celery --pool=solo (files...
 - Removed Live ECharts Summary text from ResultStatsGrid, fixed Logs button on left edge (with resizable popup height) and Files button on right edge in projects/[id]/index.vue
 - Switched build-tauri-linux in release-desktop.yml from ubuntu-latest to ubuntu-22.04 (glibc 2.35) for Ubuntu 22.04+ / Debian 12+ / RHEL 9+ compatibility
 - Commit 2801ab5: feat(frontend,desktop,ci): update branding logos, collaboration footer, fixed/resizable edge docks, 75vw sidebar, and ubuntu-22.04 Linux build (files...
 - New feature: feat(frontend,desktop,ci): update branding logos, collaboration footer, fixed/resizable edge docks, 75vw sidebar, and ub [frontend/app/components/ResultStatsGrid.vue]
 - Fixed AppImage mount detection by reading /proc/mounts directly in licensing.rs instead of spawning mountpoint -q (LD_LIBRARY_PATH conflict), and paused macOS CI job in release-desktop.yml to focus on Windows + Linux
 - Commit a4f9988: fix(desktop,ci): parse /proc/mounts directly for Linux AppImage mount check and pause macOS build (files: .github/workflows/release-desktop.yml,desktop/src-tauri/src/licensing.rs)
+- Commit d02517c: fix(linux): run desktop api/worker containers with host UID:GID (files: deploy/desktop/compose.yml,desktop/src-tauri/src/main.rs)
+- Commit a66f2bb: fix(desktop): remove duplicate HOME key in compose and parallelize Linux/Windows builds (files: .github/workflows/release-desktop.yml,deploy/desktop/compose.yml)
+- Commit 8e8be47: fix(ci): pass --repo to gh release in prepare-release job (files: .github/workflows/release-desktop.yml)
+- Commit be9965e: fix(desktop): set USER/LOGNAME in compose and use new logo on setup page (files: deploy/desktop/compose.yml,desktop/ui/index.html,desktop/ui/logo.png)
 
 ## Key files
 - `frontend/app/pages/index.vue`
 - `desktop/src-tauri/src/main.rs`
 - `desktop/src-tauri/tauri.conf.json`
-- `deploy/standalone/compose.yml`
-- `desktop/src-tauri/Cargo.lock`
 - `.github/workflows/release-desktop.yml`
-- `desktop/src-tauri/Cargo.toml`
+- `deploy/desktop/compose.yml`
+- `deploy/standalone/compose.yml`
 - `desktop/package.json`
+- `desktop/src-tauri/Cargo.lock`
+- `desktop/src-tauri/Cargo.toml`
+- `desktop/ui/index.html`
 - `frontend/app/layouts/default.vue`
 - `deploy/desktop/oraraksha-start.sh`
 - `desktop/src-tauri/src/licensing.rs`
 - `deploy/standalone/compose.dev.yml`
-- `desktop/ui/index.html`
 - `deploy/desktop/Dockerfile.wsl`
-- `deploy/desktop/compose.yml`
+- `main.rs`
 - `desktop/src-tauri/capabilities/default.json`
 - `frontend/nuxt.config.ts`
-- `main.rs`
 - `frontend/app/pages/projects/[id]/index.vue`
 - `frontend/app/composables/useLicenseStatus.ts`
 

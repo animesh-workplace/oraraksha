@@ -72,6 +72,8 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3000",
         "http://localhost:8003",
         "http://127.0.0.1:8003",
+        "http://localhost:18003",
+        "http://127.0.0.1:18003",
         "tauri://localhost",
         "http://tauri.localhost",
     ]
