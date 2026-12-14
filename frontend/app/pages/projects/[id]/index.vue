@@ -74,114 +74,32 @@ function onNodeSelect(id: string) {
 
 const allFilesMenuOpen = ref(false)
 const logsDrawerOpen = ref(false)
+const logsPopupHeight = ref(420)
+let resizingLogs = false
+let resizeStartY = 0
+let resizeStartHeight = 420
 
-// Draggable edge dock state for Files + Logs buttons
-const DOCK_STORAGE_KEY = 'oraraksha_edge_dock_pos'
-const dockSide = ref<'right' | 'left' | 'free'>('right')
-const dockLeft = ref(0)
-const dockTop = ref(260)
-const isDraggingDock = ref(false)
-let dragStartX = 0
-let dragStartY = 0
-let dragOrigLeft = 0
-let dragOrigTop = 0
-let dragMoved = false
-
-const dockPositionStyle = computed(() => {
-  if (dockSide.value === 'right') {
-    return { right: '0px', top: `${dockTop.value}px` }
-  }
-  if (dockSide.value === 'left') {
-    return { left: '0px', top: `${dockTop.value}px` }
-  }
-  return { left: `${dockLeft.value}px`, top: `${dockTop.value}px` }
-})
-
-const popupOnLeft = computed(() => {
-  if (dockSide.value === 'right') return true
-  if (dockSide.value === 'left') return false
-  if (!import.meta.client) return true
-  return dockLeft.value > window.innerWidth / 2
-})
-
-function clampDockTop(y: number) {
-  if (!import.meta.client) return y
-  return Math.max(72, Math.min(window.innerHeight - 248, y))
-}
-
-function saveDockPos() {
-  if (!import.meta.client) return
-  try {
-    localStorage.setItem(
-      DOCK_STORAGE_KEY,
-      JSON.stringify({ side: dockSide.value, left: dockLeft.value, top: dockTop.value }),
-    )
-  } catch {}
-}
-
-function onDockPointerDown(ev: PointerEvent) {
+function onLogsResizeDown(ev: PointerEvent) {
   if (!import.meta.client || ev.button !== 0) return
-  isDraggingDock.value = true
-  dragMoved = false
-  dragStartX = ev.clientX
-  dragStartY = ev.clientY
-  const dockWidth = 40
-  dragOrigLeft =
-    dockSide.value === 'right'
-      ? window.innerWidth - dockWidth
-      : dockSide.value === 'left'
-        ? 0
-        : dockLeft.value
-  dragOrigTop = dockTop.value
-  window.addEventListener('pointermove', onDockPointerMove)
-  window.addEventListener('pointerup', onDockPointerUp)
+  ev.preventDefault()
+  resizingLogs = true
+  resizeStartY = ev.clientY
+  resizeStartHeight = logsPopupHeight.value
+  window.addEventListener('pointermove', onLogsResizeMove)
+  window.addEventListener('pointerup', onLogsResizeUp)
 }
 
-function onDockPointerMove(ev: PointerEvent) {
-  if (!isDraggingDock.value) return
-  const dx = ev.clientX - dragStartX
-  const dy = ev.clientY - dragStartY
-  if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
-    dragMoved = true
-  }
-  if (!dragMoved) return
-  const maxLeft = Math.max(8, window.innerWidth - 48)
-  dockSide.value = 'free'
-  dockLeft.value = Math.max(0, Math.min(maxLeft, dragOrigLeft + dx))
-  dockTop.value = clampDockTop(dragOrigTop + dy)
+function onLogsResizeMove(ev: PointerEvent) {
+  if (!resizingLogs) return
+  const maxH = Math.max(300, Math.round(window.innerHeight * 0.85))
+  logsPopupHeight.value = Math.max(220, Math.min(maxH, resizeStartHeight + (ev.clientY - resizeStartY)))
 }
 
-function onDockPointerUp() {
-  if (!isDraggingDock.value) return
-  isDraggingDock.value = false
-  window.removeEventListener('pointermove', onDockPointerMove)
-  window.removeEventListener('pointerup', onDockPointerUp)
-  if (!dragMoved) return
-  const snapMargin = 28
-  if (dockLeft.value <= snapMargin) {
-    dockSide.value = 'left'
-    dockLeft.value = 0
-  } else if (dockLeft.value >= window.innerWidth - 40 - snapMargin) {
-    dockSide.value = 'right'
-  }
-  saveDockPos()
-}
-
-function handleFilesButtonClick() {
-  if (dragMoved) {
-    dragMoved = false
-    return
-  }
-  logsDrawerOpen.value = false
-  allFilesMenuOpen.value = !allFilesMenuOpen.value
-}
-
-function handleLogsButtonClick() {
-  if (dragMoved) {
-    dragMoved = false
-    return
-  }
-  openLogsDrawer()
+function onLogsResizeUp() {
+  if (!resizingLogs) return
+  resizingLogs = false
+  window.removeEventListener('pointermove', onLogsResizeMove)
+  window.removeEventListener('pointerup', onLogsResizeUp)
 }
 const allDagFileGroups = computed(() =>
   (wfState.value?.nodes || [])
@@ -374,19 +292,6 @@ function connectStream() {
 }
 
 onMounted(async () => {
-  if (import.meta.client) {
-    dockTop.value = clampDockTop(Math.round(window.innerHeight / 2 - 116))
-    try {
-      const saved = JSON.parse(localStorage.getItem(DOCK_STORAGE_KEY) || 'null')
-      if (saved && typeof saved.top === 'number') {
-        if (saved.side === 'left' || saved.side === 'right' || saved.side === 'free') {
-          dockSide.value = saved.side
-        }
-        dockLeft.value = typeof saved.left === 'number' ? saved.left : 0
-        dockTop.value = clampDockTop(saved.top)
-      }
-    } catch {}
-  }
   await Promise.all([refreshState(), loadLogs()])
   connectStream()
 })
@@ -395,8 +300,8 @@ onBeforeUnmount(() => {
   destroyed = true
   if (import.meta.client) {
     document.body.style.overflow = ''
-    window.removeEventListener('pointermove', onDockPointerMove)
-    window.removeEventListener('pointerup', onDockPointerUp)
+    window.removeEventListener('pointermove', onLogsResizeMove)
+    window.removeEventListener('pointerup', onLogsResizeUp)
   }
   if (reconnectTimer) clearTimeout(reconnectTimer)
   if (ws) {
@@ -678,131 +583,19 @@ function onEsc(e: KeyboardEvent) {
       </UCard>
     </div>
 
-    <!-- Draggable Edge Dock: All Files + Snakemake Logs -->
+    <!-- Fixed Edge Docks: Logs (left edge) + Files (right edge) -->
     <Teleport to="body">
-      <div
-        v-if="wfState && !fileViewer.browserOpen && !fileViewer.viewerOpen"
-        class="fixed z-40 flex items-center select-none"
-        :class="[popupOnLeft ? 'flex-row' : 'flex-row-reverse', isDraggingDock ? 'cursor-grabbing' : '']"
-        :style="dockPositionStyle"
-      >
+      <template v-if="wfState && !fileViewer.browserOpen && !fileViewer.viewerOpen">
         <!-- Click-away backdrop when either popup is open -->
         <div v-if="allFilesMenuOpen || logsDrawerOpen" class="fixed inset-0 z-30" @click="allFilesMenuOpen = false; logsDrawerOpen = false" />
 
-        <!-- Files Popup Menu (grouped by DAG element) -->
-        <div
-          v-if="allFilesMenuOpen"
-          class="relative z-40 w-[340px] max-w-[85vw] max-h-[70vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
-          :class="popupOnLeft ? 'mr-2' : 'ml-2'"
-        >
-          <div class="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
-            <div class="flex items-center gap-2 min-w-0">
-              <UIcon name="i-lucide-files" class="h-4 w-4 text-indigo-500 shrink-0" />
-              <span class="text-xs font-semibold text-slate-900 dark:text-white">All Pipeline Files</span>
-              <span class="text-[11px] font-mono text-slate-500">({{ allDagFiles.length }})</span>
-            </div>
-            <UButton
-              v-if="allDagFiles.length"
-              size="xs"
-              color="primary"
-              variant="soft"
-              @click="openAllFilesSidebar"
-              class="btn-press-bounce"
-            >
-              Open All
-            </UButton>
-          </div>
-
-          <div class="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5">
-            <div v-if="!allDagFileGroups.length" class="py-8 text-center text-xs text-slate-500">
-              No unlocked files yet.
-            </div>
-            <div
-              v-for="group in allDagFileGroups"
-              :key="group.id"
-              class="rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden"
-            >
-              <button
-                type="button"
-                class="w-full flex items-center justify-between gap-2 px-3 py-2 bg-slate-50/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-left cursor-pointer"
-                @click="onNodeSelect(group.id)"
-              >
-                <span class="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">{{ group.label }}</span>
-                <span class="text-[11px] font-mono text-slate-500 bg-white dark:bg-slate-800 px-1.5 py-0.5 rounded-full border border-slate-200/70 dark:border-slate-700 shrink-0">
-                  {{ group.files.length }}
-                </span>
-              </button>
-              <div class="divide-y divide-slate-100 dark:divide-slate-800/70">
-                <button
-                  v-for="f in group.files"
-                  :key="f"
-                  type="button"
-                  class="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 transition-colors cursor-pointer"
-                  @click="openFileFromAllMenu(group.id, f)"
-                >
-                  <span class="truncate font-mono text-[11px] text-slate-700 dark:text-slate-300">{{ f.split('/').pop() || f }}</span>
-                  <UIcon name="i-lucide-chevron-right" class="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Snakemake Real-Time Logs Popup Box -->
-        <div
-          v-if="logsDrawerOpen"
-          class="relative z-40 w-[540px] max-w-[85vw] h-[420px] max-h-[70vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
-          :class="popupOnLeft ? 'mr-2' : 'ml-2'"
-        >
-          <div class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
-            <div class="flex items-center gap-2">
-              <UIcon name="i-lucide-terminal" class="h-4 w-4 text-emerald-500 shrink-0" />
-              <span class="text-xs font-semibold text-slate-900 dark:text-white">Snakemake Logs</span>
-            </div>
-            <div class="flex items-center gap-1">
-              <UButton size="xs" variant="ghost" color="neutral" @click="autoScroll = !autoScroll" class="btn-press-bounce">
-                Auto: {{ autoScroll ? 'On' : 'Off' }}
-              </UButton>
-              <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-x" @click="logsDrawerOpen = false" class="btn-press-bounce" />
-            </div>
-          </div>
-
-          <div
-            ref="logBox"
-            class="flex-1 min-h-0 overflow-y-auto bg-slate-950 text-slate-100 p-3 font-mono text-xs leading-relaxed"
-          >
-            <div v-if="!logLines.length" class="text-slate-500">Waiting for log output...</div>
-            <div v-for="(line, i) in logLines" :key="i" class="whitespace-pre-wrap break-all">
-              <span class="select-none text-slate-600 mr-3">{{ String(i + 1).padStart(4, ' ') }}</span>{{ line }}
-            </div>
-          </div>
-        </div>
-
-        <!-- Draggable Equal-Height Edge Trigger Buttons -->
-        <div
-          class="relative z-40 flex flex-col items-end gap-2 touch-none"
-          @pointerdown="onDockPointerDown"
-        >
+        <!-- Left Edge: Snakemake Logs -->
+        <div class="fixed left-0 top-1/2 -translate-y-1/2 z-40 flex items-center">
           <button
             type="button"
-            class="w-10 h-28 flex flex-col items-center justify-between border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-3 shadow-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-grab active:cursor-grabbing btn-press-bounce"
-            :class="dockSide === 'right' ? 'rounded-l-xl border-r-0' : dockSide === 'left' ? 'rounded-r-xl border-l-0' : 'rounded-xl'"
-            title="Browse all available pipeline files (drag to move)"
-            @click="handleFilesButtonClick"
-          >
-            <UIcon name="i-lucide-folder-tree" class="h-4 w-4 text-indigo-500 shrink-0" />
-            <span class="text-[11px] font-semibold [writing-mode:vertical-rl] rotate-180 tracking-wide">Files</span>
-            <span class="h-4 min-w-5 flex items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 px-1 text-[10px] font-mono font-semibold">
-              {{ allDagFiles.length }}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            class="w-10 h-28 flex flex-col items-center justify-between border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-3 shadow-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-grab active:cursor-grabbing btn-press-bounce"
-            :class="dockSide === 'right' ? 'rounded-l-xl border-r-0' : dockSide === 'left' ? 'rounded-r-xl border-l-0' : 'rounded-xl'"
-            title="View real-time Snakemake console logs (drag to move)"
-            @click="handleLogsButtonClick"
+            class="w-10 h-28 flex flex-col items-center justify-between rounded-r-xl border border-l-0 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-3 shadow-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer btn-press-bounce"
+            title="View real-time Snakemake console logs"
+            @click="openLogsDrawer"
           >
             <UIcon name="i-lucide-terminal" class="h-4 w-4 text-emerald-500 shrink-0" />
             <span class="text-[11px] font-semibold [writing-mode:vertical-rl] rotate-180 tracking-wide">Logs</span>
@@ -813,8 +606,121 @@ function onEsc(e: KeyboardEvent) {
               />
             </span>
           </button>
+
+          <!-- Snakemake Real-Time Logs Popup Box (resizable height) -->
+          <div
+            v-if="logsDrawerOpen"
+            class="relative z-40 ml-2 w-[540px] max-w-[85vw] max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
+            :style="{ height: `${logsPopupHeight}px` }"
+          >
+            <div class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
+              <div class="flex items-center gap-2">
+                <UIcon name="i-lucide-terminal" class="h-4 w-4 text-emerald-500 shrink-0" />
+                <span class="text-xs font-semibold text-slate-900 dark:text-white">Snakemake Logs</span>
+              </div>
+              <div class="flex items-center gap-1">
+                <UButton size="xs" variant="ghost" color="neutral" @click="autoScroll = !autoScroll" class="btn-press-bounce">
+                  Auto: {{ autoScroll ? 'On' : 'Off' }}
+                </UButton>
+                <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-x" @click="logsDrawerOpen = false" class="btn-press-bounce" />
+              </div>
+            </div>
+
+            <div
+              ref="logBox"
+              class="flex-1 min-h-0 overflow-y-auto bg-slate-950 text-slate-100 p-3 font-mono text-xs leading-relaxed"
+            >
+              <div v-if="!logLines.length" class="text-slate-500">Waiting for log output...</div>
+              <div v-for="(line, i) in logLines" :key="i" class="whitespace-pre-wrap break-all">
+                <span class="select-none text-slate-600 mr-3">{{ String(i + 1).padStart(4, ' ') }}</span>{{ line }}
+              </div>
+            </div>
+
+            <!-- Bottom resize handle -->
+            <div
+              class="shrink-0 h-3 bg-slate-900 border-t border-slate-800 flex items-center justify-center cursor-ns-resize select-none hover:bg-slate-800 transition-colors"
+              title="Drag to resize log height"
+              @pointerdown="onLogsResizeDown"
+            >
+              <span class="w-10 h-1 rounded-full bg-slate-600" />
+            </div>
+          </div>
         </div>
-      </div>
+
+        <!-- Right Edge: All Files -->
+        <div class="fixed right-0 top-1/2 -translate-y-1/2 z-40 flex items-center">
+          <!-- Files Popup Menu (grouped by DAG element) -->
+          <div
+            v-if="allFilesMenuOpen"
+            class="relative z-40 mr-2 w-[340px] max-w-[85vw] max-h-[70vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
+          >
+            <div class="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
+              <div class="flex items-center gap-2 min-w-0">
+                <UIcon name="i-lucide-files" class="h-4 w-4 text-indigo-500 shrink-0" />
+                <span class="text-xs font-semibold text-slate-900 dark:text-white">All Pipeline Files</span>
+                <span class="text-[11px] font-mono text-slate-500">({{ allDagFiles.length }})</span>
+              </div>
+              <UButton
+                v-if="allDagFiles.length"
+                size="xs"
+                color="primary"
+                variant="soft"
+                @click="openAllFilesSidebar"
+                class="btn-press-bounce"
+              >
+                Open All
+              </UButton>
+            </div>
+
+            <div class="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2.5">
+              <div v-if="!allDagFileGroups.length" class="py-8 text-center text-xs text-slate-500">
+                No unlocked files yet.
+              </div>
+              <div
+                v-for="group in allDagFileGroups"
+                :key="group.id"
+                class="rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden"
+              >
+                <button
+                  type="button"
+                  class="w-full flex items-center justify-between gap-2 px-3 py-2 bg-slate-50/80 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-left cursor-pointer"
+                  @click="onNodeSelect(group.id)"
+                >
+                  <span class="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">{{ group.label }}</span>
+                  <span class="text-[11px] font-mono text-slate-500 bg-white dark:bg-slate-800 px-1.5 py-0.5 rounded-full border border-slate-200/70 dark:border-slate-700 shrink-0">
+                    {{ group.files.length }}
+                  </span>
+                </button>
+                <div class="divide-y divide-slate-100 dark:divide-slate-800/70">
+                  <button
+                    v-for="f in group.files"
+                    :key="f"
+                    type="button"
+                    class="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 transition-colors cursor-pointer"
+                    @click="openFileFromAllMenu(group.id, f)"
+                  >
+                    <span class="truncate font-mono text-[11px] text-slate-700 dark:text-slate-300">{{ f.split('/').pop() || f }}</span>
+                    <UIcon name="i-lucide-chevron-right" class="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="w-10 h-28 flex flex-col items-center justify-between rounded-l-xl border border-r-0 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-3 shadow-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer btn-press-bounce"
+            title="Browse all available pipeline files"
+            @click="logsDrawerOpen = false; allFilesMenuOpen = !allFilesMenuOpen"
+          >
+            <UIcon name="i-lucide-folder-tree" class="h-4 w-4 text-indigo-500 shrink-0" />
+            <span class="text-[11px] font-semibold [writing-mode:vertical-rl] rotate-180 tracking-wide">Files</span>
+            <span class="h-4 min-w-5 flex items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 px-1 text-[10px] font-mono font-semibold">
+              {{ allDagFiles.length }}
+            </span>
+          </button>
+        </div>
+      </template>
     </Teleport>
 
     <!-- File Browser Drawer (View 1) - Right-aligned slide-over -->
@@ -824,7 +730,7 @@ function onEsc(e: KeyboardEvent) {
         <div class="absolute inset-0 bg-slate-950/30 backdrop-blur-sm" @click="closeBrowser" />
         <!-- Drawer Shell -->
         <div
-          class="absolute right-0 top-0 bottom-0 h-full overflow-hidden w-full max-w-[58vw] min-w-[680px] bg-white dark:bg-slate-950 shadow-2xl flex flex-col"
+          class="absolute right-0 top-0 bottom-0 h-full overflow-hidden w-full max-w-[75vw] min-w-[680px] bg-white dark:bg-slate-950 shadow-2xl flex flex-col"
           :class="{ 'w-full max-w-full min-w-0': fileViewer.viewerFullscreen }"
         >
           <!-- View 1: Node File Browser Header -->
@@ -939,7 +845,7 @@ function onEsc(e: KeyboardEvent) {
         <div class="absolute inset-0 bg-slate-950/30 backdrop-blur-sm" @click="closeAll" />
         <!-- Viewer Shell -->
         <div
-          class="absolute right-0 top-0 bottom-0 w-full max-w-[58vw] min-w-[680px] bg-white dark:bg-slate-950 shadow-2xl flex flex-col"
+          class="absolute right-0 top-0 bottom-0 w-full max-w-[75vw] min-w-[680px] bg-white dark:bg-slate-950 shadow-2xl flex flex-col"
           :class="{ 'w-full max-w-full min-w-0': fileViewer.viewerFullscreen }"
         >
           <!-- Sticky Top Bar -->

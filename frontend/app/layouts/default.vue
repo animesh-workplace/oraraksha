@@ -67,9 +67,11 @@ onBeforeUnmount(() => {
     <header class="sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900">
       <div class="max-w-[1440px] mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-4">
         <NuxtLink to="/" class="flex items-center gap-2.5 font-semibold tracking-tight text-slate-900 dark:text-white">
-          <span class="inline-flex h-8 w-8 items-center justify-center rounded-[10px] bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-mono text-xs font-bold shadow-xs">
-            OR
-          </span>
+          <img
+            :src="`${config.app.baseURL.replace(/\/$/, '')}/logo.png`"
+            alt="OraRaksha"
+            class="h-8 w-8 rounded-[10px] object-contain shadow-xs"
+          />
           <span class="text-[15px] font-bold tracking-[-0.02em]">OraRaksha</span>
           <span class="rounded-[8px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 text-[11px] font-medium">
             Standalone
@@ -148,6 +150,28 @@ onBeforeUnmount(() => {
     <main class="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
       <slot />
     </main>
+
+    <footer class="border-t border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xs">
+      <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
+        <span>OraRaksha &middot; Developed in collaboration between BRIC-NIBMG &amp; Premas Life Sciences</span>
+        <div class="flex items-center gap-4">
+          <div class="rounded-lg bg-white px-2.5 py-1 border border-slate-200/80 shadow-2xs flex items-center">
+            <img
+              :src="`${config.app.baseURL.replace(/\/$/, '')}/logo-nibmg.png`"
+              alt="BRIC-NIBMG"
+              class="h-7 w-auto object-contain"
+            />
+          </div>
+          <div class="rounded-lg bg-white px-2.5 py-1 border border-slate-200/80 shadow-2xs flex items-center">
+            <img
+              :src="`${config.app.baseURL.replace(/\/$/, '')}/logo-premas.png`"
+              alt="Premas Life Sciences"
+              class="h-7 w-auto object-contain"
+            />
+          </div>
+        </div>
+      </div>
+    </footer>
 
     <!-- License activation modal -->
     <Teleport to="body">

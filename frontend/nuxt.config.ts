@@ -76,8 +76,8 @@ export default defineNuxtConfig({
       link: [
         {
           rel: 'icon',
-          type: 'image/svg+xml',
-          href: `${(process.env.NUXT_APP_BASE_URL || '/').replace(/\/?$/, '/')}favicon.svg`,
+          type: 'image/png',
+          href: `${(process.env.NUXT_APP_BASE_URL || '/').replace(/\/?$/, '/')}logo.png`,
         },
       ],
     },
