@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -21,7 +22,7 @@ def make_engine(url: str | None = None) -> Engine:
     eng = create_engine(db_url, **kwargs)
     if is_sqlite:
         @event.listens_for(eng, "connect")
-        def _set_sqlite_pragma(dbapi_conn, _conn_record):  # type: ignore[no-untyped-def]
+        def _set_sqlite_pragma(dbapi_conn, _conn_record):
             cur = dbapi_conn.cursor()
             cur.execute("PRAGMA foreign_keys=ON")
             cur.execute("PRAGMA journal_mode=WAL")

@@ -11,10 +11,11 @@ cleanup() { docker rm -f orasmoke-minio orasmoke-test >/dev/null 2>&1 || true; d
 trap cleanup EXIT
 
 docker run -d --name orasmoke-minio --network "$NET" \
-  -e MINIO_ROOT_USER=smokeadmin -e MINIO_ROOT_PASSWORD=smokeadmin-secret \
-  quay.io/minio/minio server /data >/dev/null
+  -e RUSTFS_ACCESS_KEY=smokeadmin -e RUSTFS_SECRET_KEY=smokeadmin-secret \
+  -e RUSTFS_VOLUMES=/tmp/data -e RUSTFS_ADDRESS=0.0.0.0:9000 \
+  rustfs/rustfs:1.0.7 >/dev/null
 for i in $(seq 1 30); do
-  docker run --rm --network "$NET" curlimages/curl -sf http://orasmoke-minio:9000/minio/health/ready >/dev/null && break
+  docker run --rm --network "$NET" curlimages/curl -sf http://orasmoke-minio:9000/health >/dev/null && break
   sleep 1
 done
 

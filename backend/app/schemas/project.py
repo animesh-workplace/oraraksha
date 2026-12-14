@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 AnalysisMode = Literal["somatic_paired", "somatic_tumoronly", "germline"]

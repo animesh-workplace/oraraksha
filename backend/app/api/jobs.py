@@ -13,7 +13,6 @@ from app.api.projects import get_owned_project
 from app.auth.deps import CurrentUserDep, DbDep
 from app.config import settings
 from app.db.models import JobEvent, JobRun, Project
-from app.db.session import SessionLocal
 from app.schemas.job import JobEventOut, JobRunSummary, StartJobRequest
 from app.services.events import event_bus
 from app.services.license_gate import enforce as enforce_license

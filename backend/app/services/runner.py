@@ -9,6 +9,8 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+from oraraksha_workflow_core.progress_hook import STAGES_ORDER, stage_for_rule, stage_pct
+
 from app.config import settings
 from app.db.models import JobEvent, JobRun, Project
 from app.db.session import SessionLocal
@@ -16,8 +18,6 @@ from app.services.events import event_bus
 from app.services.runners import select_runner
 from app.services.standalone import apply_retention_policy, compute_workflow_state
 from app.services.storage import reset_project_outputs
-
-from oraraksha_workflow_core.progress_hook import STAGES_ORDER, stage_for_rule, stage_pct
 
 
 def _record_event(
@@ -175,18 +175,16 @@ def execute_snakemake_job(project_id: int, job_run_id: int, mode: str = "fresh")
             os.makedirs(target_dir, exist_ok=True)
             env[env_key] = target_dir
 
-    popen_kwargs: dict[str, object] = {
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.STDOUT,
-        "text": True,
-        "env": env,
-        "cwd": project_dir,
-    }
-    if os.name == "posix":
-        popen_kwargs["start_new_session"] = True
-
     rc = -1
-    proc = subprocess.Popen(cmd, **popen_kwargs)  # type: ignore[arg-type]
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        env=env,
+        cwd=project_dir,
+        start_new_session=(os.name == "posix"),
+    )
     _pid_file(project_dir).write_text(str(proc.pid), encoding="utf-8")
 
     try:

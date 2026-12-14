@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import gzip
-from pathlib import Path
 
 
 def test_standalone_verify_retention_and_previews(client, tmp_path, monkeypatch):
