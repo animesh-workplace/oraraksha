@@ -7,20 +7,28 @@ import os
 import sys
 from pathlib import Path
 
-WORKFLOW_SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-sys.path.insert(0, str(WORKFLOW_SCRIPTS))
-
-from filter_variants import filter_annotated_csv  # noqa: E402
-from mane_lookup import load_mane, pick_transcript, transcripts_for, variant_type_words  # noqa: E402
-from report_pdf import generate_report_from_files  # noqa: E402
-from samplesheet import (  # noqa: E402
+from oraraksha_workflow_core.filter_variants import filter_annotated_csv
+from oraraksha_workflow_core.mane_lookup import load_mane, pick_transcript, transcripts_for, variant_type_words
+from oraraksha_workflow_core.progress_hook import RULE_TO_STAGE, emit_event, stage_for_rule, stage_pct
+from oraraksha_workflow_core.report_pdf import generate_report_from_files
+from oraraksha_workflow_core.samplesheet import (
     check_pairs_against_fastq,
     detect_pairs,
     fastq_sample_ids,
     parse_patients,
     parse_samplesheet,
 )
-from vcf_to_csv import ad_parts, vaf_from  # noqa: E402
+from oraraksha_workflow_core.vcf_to_csv import ad_parts, vaf_from
+
+
+def test_progress_hook_rule_stage_mapping(capsys) -> None:
+    assert stage_for_rule("patient_pdf") == "report"
+    assert RULE_TO_STAGE["mutect2_paired"] == "calling"
+    assert stage_pct("fastqc") > 0
+    emit_event("annotation", "S1", "patient_pdf", "completed")
+    err = capsys.readouterr().err
+    assert "ORARAKSHA_EVENT" in err
+    assert '"stage": "report"' in err
 
 
 def test_samplesheet_and_pairing(tmp_path: Path) -> None:

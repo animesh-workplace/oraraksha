@@ -6,6 +6,24 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _default_allowed_origins() -> list[str]:
+    origins = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "tauri://localhost",
+        "http://tauri.localhost",
+    ]
+    raw_port = os.getenv("HTTP_PORT") or os.getenv("STANDALONE_PORT") or "8003"
+    try:
+        port = int(raw_port)
+    except ValueError:
+        port = 8003
+    for p in {port, port + 10_000} if port + 10_000 <= 65535 else {port}:
+        origins.append(f"http://localhost:{p}")
+        origins.append(f"http://127.0.0.1:{p}")
+    return origins
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -67,16 +85,7 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 50 * 1024 * 1024 * 1024
 
     # CORS (primarily for Desktop remote mode or local dev)
-    allowed_origins: list[str] = [
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:8003",
-        "http://127.0.0.1:8003",
-        "http://localhost:18003",
-        "http://127.0.0.1:18003",
-        "tauri://localhost",
-        "http://tauri.localhost",
-    ]
+    allowed_origins: list[str] = _default_allowed_origins()
 
     def resolved_projects_dir(self) -> Path:
         return Path(self.projects_dir) if self.projects_dir else Path(self.data_dir) / "projects"

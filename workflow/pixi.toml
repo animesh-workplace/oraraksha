@@ -3,7 +3,7 @@ name = "oraraksha-workflow"
 version = "2.0.0"
 description = "OraRaksha targeted sequencing pipeline and cross-platform API runtime"
 channels = ["conda-forge", "bioconda"]
-platforms = ["linux-64", "win-64"]
+platforms = ["linux-64"]
 
 [dependencies]
 python = ">=3.11,<3.12"
@@ -35,7 +35,7 @@ psycopg = ">=3.2"
 pyjwt = ">=2.9"
 
 [feature.desktop-api]
-platforms = ["linux-64", "win-64"]
+platforms = ["linux-64"]
 
 [feature.desktop-api.dependencies]
 fastapi = ">=0.115"

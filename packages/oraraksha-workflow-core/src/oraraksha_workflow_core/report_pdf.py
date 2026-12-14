@@ -11,8 +11,8 @@ import subprocess
 from datetime import datetime
 from typing import Any
 
-from mane_lookup import load_mane, pick_transcript, row_genes, transcripts_for, variant_type_words
-from samplesheet import read_rows
+from .mane_lookup import load_mane, pick_transcript, row_genes, transcripts_for, variant_type_words
+from .samplesheet import read_rows
 
 SOMATIC_PANEL: dict[str, tuple[str, str, str]] = {
     "TP53": ("Tumour Suppressor", "G1/S Checkpoint & Apoptosis", "Loss of genome stability & apoptosis execution"),

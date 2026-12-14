@@ -1,0 +1,13 @@
+# Rootless Podman overlay: maps UID-pinned container processes to the host deploy user
+# so bind-mounted ./data is writable without Permission denied errors.
+services:
+  redis:
+    userns_mode: keep-id
+  api:
+    userns_mode: keep-id
+  worker:
+    userns_mode: keep-id
+  web:
+    userns_mode: keep-id
+  admin-ui:
+    userns_mode: keep-id

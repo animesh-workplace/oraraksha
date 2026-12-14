@@ -4,6 +4,7 @@ version = "2.0.0"
 description = "OraRaksha v2 FastAPI + Celery + SQLAlchemy 2 backend"
 requires-python = ">=3.11"
 dependencies = [
+  "oraraksha-workflow-core>=2.0.0",
   "fastapi>=0.115.0",
   "uvicorn[standard]>=0.32.0",
   "sqlalchemy>=2.0.35",
@@ -17,6 +18,24 @@ dependencies = [
   "cryptography>=43.0.0",
   "boto3>=1.35.0",
 ]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+  "pytest-asyncio>=0.24.0",
+  "httpx>=0.27.0",
+  "ruff>=0.8.0",
+  "mypy>=1.13.0",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
 
 [tool.fastapi]
 entrypoint = "app.main:app"

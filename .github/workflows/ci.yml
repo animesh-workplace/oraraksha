@@ -2,19 +2,41 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, standalone]
   pull_request:
 
 jobs:
+  workflow-core-matrix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install oraraksha-workflow-core
+        working-directory: packages/oraraksha-workflow-core
+        run: python -m pip install -e ".[dev]"
+      - name: Run workflow-core tests
+        working-directory: packages/oraraksha-workflow-core
+        run: python -m pytest -v
+
   backend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - name: Install backend deps
+      - name: Install backend & shared workflow-core from pyproject.toml
         working-directory: backend
-        run: pip install fastapi uvicorn sqlalchemy alembic pydantic-settings pyjwt python-multipart celery redis "psycopg[binary]" cryptography boto3 pytest httpx
+        run: python -m pip install -e ../packages/oraraksha-workflow-core -e ".[dev]"
+      - name: Lint (ruff) & typecheck (mypy)
+        working-directory: backend
+        run: |
+          ruff check app tests
+          mypy app
       - name: Backend tests (API, licensing, quota race, gate)
         working-directory: backend
         run: python -m pytest -v
@@ -33,7 +55,6 @@ jobs:
         run: cargo test --locked || cargo test
 
   desktop-windows-compile:
-    # Compiles and unit-tests the Windows-only code paths (WSL import, mount, headless).
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

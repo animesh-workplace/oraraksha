@@ -32,9 +32,10 @@ Replace this placeholder with a concise description of what this project does, w
 - Use the built standalone Compose stack for the shared /oraraksha development route on loopback ports 8003/8004; do not expose the Nuxt HMR dev server there. [deploy/standalone/compose.yml]
 - Access-key administration lives in a separate Nuxt app (admin-frontend/ at /oraraksha/admin/ on port 8005) rather than inside frontend/. Even when AUTH_DISABLED=true in standalone/dev mode, /admin/keys endpoints require a valid env-admin bearer token (credentials loaded via .env.admin to avoid... [backend/app/api/admin.py]
 - Added Cross-OS Desktop Parity Checklist to AGENTS.md covering startup api/health readiness, RunEvent::Exit compose down before rclone unmount, relaunch port/UID idempotency, and WebView2 vs WebKitGTK drag-and-drop
+- Refactored repo on main branch: NIBMG root docker-compose.yml (api-init, ADMIN_PORT=8006) + docker-compose.podman.yml + docker/nginx/host-nginx-snippet.conf; env-driven ports in useApi.ts/config.py; oraraksha-workflow-core package with canonical RULE_TO_STAGE; Rust PlatformOps trait...
+- Added Compose full profile (redis/worker/web dev-only; default starts api-init/api/admin-ui for prod licensing), unified Windows http_health_ok parity, and sanitized/normalized release-desktop.yml (-dev tags -> local, other tags -> prod, always pre-release, no IPs in release notes).
 
 ## Notes
-- Removed Live ECharts Summary text from ResultStatsGrid, fixed Logs button on left edge (with resizable popup height) and Files button on right edge in projects/[id]/index.vue
 - Switched build-tauri-linux in release-desktop.yml from ubuntu-latest to ubuntu-22.04 (glibc 2.35) for Ubuntu 22.04+ / Debian 12+ / RHEL 9+ compatibility
 - Commit 2801ab5: feat(frontend,desktop,ci): update branding logos, collaboration footer, fixed/resizable edge docks, 75vw sidebar, and ubuntu-22.04 Linux build (files...
 - New feature: feat(frontend,desktop,ci): update branding logos, collaboration footer, fixed/resizable edge docks, 75vw sidebar, and ub [frontend/app/components/ResultStatsGrid.vue]
@@ -44,6 +45,7 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit a66f2bb: fix(desktop): remove duplicate HOME key in compose and parallelize Linux/Windows builds (files: .github/workflows/release-desktop.yml,deploy/desktop/compose.yml)
 - Commit 8e8be47: fix(ci): pass --repo to gh release in prepare-release job (files: .github/workflows/release-desktop.yml)
 - Commit be9965e: fix(desktop): set USER/LOGNAME in compose and use new logo on setup page (files: deploy/desktop/compose.yml,desktop/ui/index.html,desktop/ui/logo.png)
+- Commit c1df158: fix(desktop): cross-OS Open Folder, Linux shutdown/health parity, and WebKitGTK drag-and-drop (files: AGENTS.md,backend/app/config.py,desktop/src-tauri/build.rs,desktop/src-tauri/capabilities/default.json,desktop/src-tauri/gen/schemas/acl-manifests.json,desktop/src-tauri/gen/schem...
 
 ## Key files
 - `frontend/app/pages/index.vue`
@@ -52,17 +54,17 @@ Replace this placeholder with a concise description of what this project does, w
 - `.github/workflows/release-desktop.yml`
 - `deploy/desktop/compose.yml`
 - `deploy/standalone/compose.yml`
+- `desktop/src-tauri/Cargo.toml`
 - `desktop/package.json`
 - `desktop/src-tauri/Cargo.lock`
-- `desktop/src-tauri/Cargo.toml`
 - `desktop/ui/index.html`
 - `frontend/app/layouts/default.vue`
 - `deploy/desktop/oraraksha-start.sh`
 - `desktop/src-tauri/src/licensing.rs`
 - `deploy/standalone/compose.dev.yml`
 - `deploy/desktop/Dockerfile.wsl`
-- `main.rs`
 - `desktop/src-tauri/capabilities/default.json`
+- `main.rs`
 - `frontend/nuxt.config.ts`
 - `frontend/app/pages/projects/[id]/index.vue`
 - `frontend/app/composables/useLicenseStatus.ts`

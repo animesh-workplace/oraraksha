@@ -46,7 +46,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 # 1. Clone repo if invoked outside an existing checkout
-if [[ ! -f "$INSTALL_DIR/deploy/standalone/compose.yml" ]]; then
+if [[ ! -f "$INSTALL_DIR/docker-compose.yml" ]]; then
   if [[ -z "$ORARAKSHA_REPO_URL" ]]; then
     echo "ERROR: Not inside an OraRaksha checkout and ORARAKSHA_REPO_URL is empty." >&2
     exit 1
@@ -134,9 +134,9 @@ export APP_GID="$(id -g)"
 export HOST_HOME="$HOME"
 export STANDALONE_PORT STANDALONE_API_PORT THREADS WORKER_CPUS JAVA_MAX_HEAP WORKER_MEM_LIMIT
 
-COMPOSE_FILES=(-f deploy/standalone/compose.yml)
+COMPOSE_FILES=(-f docker-compose.yml)
 if [[ -n "$HOST_DATA_ROOT" ]]; then
-  cat > deploy/standalone/compose.override.yml <<EOF
+  cat > docker-compose.override.yml <<EOF
 services:
   api:
     volumes:
@@ -145,7 +145,7 @@ services:
     volumes:
       - "${HOST_DATA_ROOT}:${HOST_DATA_ROOT}:ro"
 EOF
-  COMPOSE_FILES+=(-f deploy/standalone/compose.override.yml)
+  COMPOSE_FILES+=(-f docker-compose.override.yml)
 fi
 
 echo "==> Starting OraRaksha Standalone using: ${COMPOSE_CMD[*]}"

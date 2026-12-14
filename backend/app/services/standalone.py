@@ -16,11 +16,7 @@ from typing import Any
 
 from app.config import settings
 
-WORKFLOW_SCRIPTS = Path(settings.workflow_dir) / "scripts"
-if str(WORKFLOW_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(WORKFLOW_SCRIPTS))
-
-from samplesheet import FASTQ_EXT, detect_pairs, pair_sample_id  # noqa: E402
+from oraraksha_workflow_core.samplesheet import FASTQ_EXT, detect_pairs, pair_sample_id
 
 REQUIRED_COLUMNS = ("patient_id", "sample_name", "sample_type", "fastq_path")
 MANIFEST_NAME = "standalone_manifest.json"

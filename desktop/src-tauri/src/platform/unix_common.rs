@@ -1,0 +1,262 @@
+use std::env;
+use std::fs;
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::Duration;
+use tauri::{AppHandle, Manager};
+
+use crate::{
+    emit_log, emit_step, ensure_install_subdirs, http_health_ok, licensing, load_config,
+    oraraksha_home, port_from_env, run_streaming, save_config, spawn_license_refresh, DriveInfo,
+    REQUIRED_RESOURCES_GB, REQUIRED_TOTAL_GB,
+};
+
+pub fn augmented_path(extra_bin: &Path) -> String {
+    let sys_path = env::var("PATH").unwrap_or_default();
+    let mut parts = vec![extra_bin.to_string_lossy().to_string()];
+    parts.push("/usr/local/bin".to_string());
+    parts.push("/opt/homebrew/bin".to_string());
+    if !sys_path.is_empty() {
+        parts.push(sys_path);
+    }
+    parts.join(":")
+}
+
+pub fn cmd_ok(bin: &str, args: &[&str], path_env: &str) -> bool {
+    Command::new(bin)
+        .args(args)
+        .env("PATH", path_env)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+pub fn detect_unix_runtime(path_env: &str) -> Option<&'static str> {
+    if cmd_ok("docker", &["info"], path_env) {
+        Some("docker")
+    } else if cmd_ok("podman", &["--version"], path_env) {
+        Some("podman")
+    } else if cmd_ok("docker", &["--version"], path_env) {
+        Some("docker")
+    } else {
+        None
+    }
+}
+
+pub fn stop_unix_containers(app: &AppHandle) {
+    let Ok(root) = oraraksha_home(app) else { return };
+    let path_env = augmented_path(&root.join("bin"));
+    let Some(runtime) = detect_unix_runtime(&path_env) else { return };
+    let Ok(res) = app.path().resource_dir() else { return };
+    let compose_path = res.join("compose.yml");
+    if !compose_path.exists() {
+        return;
+    }
+    let data_dir = root.join("data");
+    let res_dir = licensing::unix_mount_point();
+    let host_home = dirs::home_dir().unwrap_or_else(|| root.clone());
+    let _ = Command::new(runtime)
+        .args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "down", "--remove-orphans"])
+        .env("PATH", &path_env)
+        .env("ORARAKSHA_IMAGE_TAG", option_env!("ORARAKSHA_TAG").filter(|s| !s.is_empty()).unwrap_or("latest"))
+        .env("ORARAKSHA_DATA_DIR", &data_dir)
+        .env("ORARAKSHA_RESOURCES_DIR", &res_dir)
+        .env("HOST_HOME", &host_home)
+        .status();
+}
+
+pub fn resolve_rclone_bin(app: &AppHandle, path_env: &str) -> String {
+    if let Ok(res_dir) = app.path().resource_dir() {
+        for rel in ["bin/rclone", "rclone"] {
+            let p = res_dir.join(rel);
+            if p.is_file() {
+                return p.to_string_lossy().to_string();
+            }
+        }
+    }
+    let _ = path_env;
+    "rclone".to_string()
+}
+
+pub fn free_gb_for_path(path: &Path) -> u64 {
+    let mut probe = path.to_path_buf();
+    while !probe.exists() {
+        match probe.parent() {
+            Some(p) if p != probe => probe = p.to_path_buf(),
+            _ => {
+                probe = PathBuf::from("/");
+                break;
+            }
+        }
+    }
+    let out = Command::new("df")
+        .args(["-BG", "--output=avail", probe.to_str().unwrap_or("/")])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default();
+    out.lines()
+        .nth(1)
+        .and_then(|s| s.trim().trim_end_matches('G').parse::<u64>().ok())
+        .unwrap_or(0)
+}
+
+pub fn list_drives_and_free_gb() -> Vec<DriveInfo> {
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
+    let free_gb = free_gb_for_path(&home);
+    let suggested_root = home.join("OraRaksha");
+    let suggested_resources = suggested_root.join("resources");
+    vec![DriveInfo {
+        name: home.to_string_lossy().to_string(),
+        suggested_root: suggested_root.to_string_lossy().to_string(),
+        suggested_resources: suggested_resources.to_string_lossy().to_string(),
+        free_gb,
+        enough_for_install: free_gb >= REQUIRED_TOTAL_GB,
+        enough_for_resources: free_gb >= REQUIRED_RESOURCES_GB,
+    }]
+}
+
+pub fn backup_database(app: &AppHandle, root: &Path, dest: &Path) -> Result<String, String> {
+    let src = root.join("data/db/standalone.db");
+    if !src.is_file() {
+        return Err(format!("Database file not found at {}", src.display()));
+    }
+    fs::copy(&src, dest).map_err(|e| format!("Backup failed: {e}"))?;
+    emit_log(app, format!("Database backed up to {}", dest.display()));
+    Ok(dest.to_string_lossy().to_string())
+}
+
+pub fn bootstrap_containers<FStartPodman, FIds>(
+    app: &AppHandle,
+    is_linux: bool,
+    start_podman_fn: FStartPodman,
+    uid_gid_fn: FIds,
+) -> Result<String, String>
+where
+    FStartPodman: FnOnce(&AppHandle, &str),
+    FIds: FnOnce(&str, &Path) -> (String, String),
+{
+    emit_step(app, 1, "active", "Checking access key...");
+    let lic = match licensing::ensure() {
+        Ok(l) => l,
+        Err(e) => {
+            emit_step(app, 1, "error", &e);
+            return Err(e);
+        }
+    };
+    let root = oraraksha_home(app)?;
+    ensure_install_subdirs(&root)?;
+    if let Err(e) = licensing::write_backend_lease(&root, &lic.stored) {
+        emit_log(app, format!("Warning: could not persist backend lease: {e}"));
+    }
+    let bin_dir = root.join("bin");
+    let data_dir = root.join("data");
+    let host_home = dirs::home_dir().ok_or("Missing home dir")?;
+    let path_env = augmented_path(&bin_dir);
+
+    emit_step(app, 1, "active", "Checking for Docker or Podman...");
+    let Some(runtime) = detect_unix_runtime(&path_env) else {
+        let msg = "Docker or Podman not found. Install Docker or Podman and click Retry.".to_string();
+        emit_step(app, 1, "error", &msg);
+        return Err(msg);
+    };
+    stop_unix_containers(app);
+    emit_step(app, 1, "done", format!("Container runtime ready ({runtime})"));
+
+    if runtime == "podman" {
+        start_podman_fn(app, &path_env);
+    }
+    emit_step(app, 2, "done", "Container engine ready");
+    let mut cfg = load_config(app);
+    if !cfg.install_completed {
+        cfg.install_completed = true;
+        let _ = save_config(app, &cfg);
+    }
+
+    emit_step(app, 3, "active", "Verifying access key and mounting reference data...");
+    match &lic.credentials {
+        Some(c) => {
+            if let Err(e) = licensing::unix_install_creds(c) {
+                emit_step(app, 3, "error", &e);
+                return Err(e);
+            }
+        }
+        None => emit_log(app, "Offline: using previously issued bucket credentials if still valid."),
+    }
+    let rclone_bin = resolve_rclone_bin(app, &path_env);
+    let need_allow_other = is_linux && runtime == "docker";
+    let res_dir = match licensing::unix_mount(&rclone_bin, need_allow_other) {
+        Ok(mp) => mp,
+        Err(e) if lic.offline => {
+            emit_log(app, format!("Reference data not mounted while offline: {e}"));
+            licensing::unix_mount_point()
+        }
+        Err(e) => {
+            let msg = format!("Could not mount reference data: {e}");
+            emit_step(app, 3, "error", &msg);
+            return Err(msg);
+        }
+    };
+    emit_step(app, 3, "done", "Reference data mounted (read-only)");
+    spawn_license_refresh(app.clone(), root.clone());
+
+    emit_step(app, 4, "active", "Pulling & starting OraRaksha services...");
+    let compose_path = app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("compose.yml");
+
+    let web_port = port_from_env("STANDALONE_PORT", 8003);
+    let api_port = port_from_env("STANDALONE_API_PORT", 8004);
+    let (web_port, api_port) = if TcpStream::connect(format!("127.0.0.1:{web_port}")).is_ok()
+        || TcpStream::connect(format!("127.0.0.1:{api_port}")).is_ok()
+    {
+        let web_alt = web_port.checked_add(10_000).unwrap_or(18003);
+        let api_alt = api_port.checked_add(10_000).unwrap_or(18004);
+        (web_alt, api_alt)
+    } else {
+        (web_port, api_port)
+    };
+
+    let image_tag = option_env!("ORARAKSHA_TAG")
+        .filter(|s| !s.is_empty())
+        .unwrap_or("latest");
+    let (container_uid, container_gid) = uid_gid_fn(runtime, &root);
+    let mut up = Command::new(runtime);
+    up.args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "up", "-d"])
+        .env("PATH", &path_env)
+        .env("ORARAKSHA_IMAGE_TAG", image_tag)
+        .env("CONTAINER_UID", &container_uid)
+        .env("CONTAINER_GID", &container_gid)
+        .env("STANDALONE_PORT", web_port.to_string())
+        .env("STANDALONE_API_PORT", api_port.to_string())
+        .env("HOST_HOME", &host_home)
+        .env("HOST_HOME_TARGET", host_home.to_string_lossy().to_string())
+        .env("ORARAKSHA_DATA_DIR", &data_dir)
+        .env("ORARAKSHA_RESOURCES_DIR", &res_dir);
+
+    if let Err(e) = run_streaming(app, up) {
+        emit_step(app, 4, "error", &e);
+        return Err(e);
+    }
+    emit_step(app, 4, "done", "OraRaksha containers started");
+
+    let web_addr = format!("127.0.0.1:{web_port}");
+    let api_addr = format!("127.0.0.1:{api_port}");
+    let target_url = format!("http://{web_addr}/");
+    emit_step(app, 5, "active", format!("Waiting for OraRaksha API & UI at {target_url}..."));
+    for _ in 0..120 {
+        if http_health_ok(&api_addr, "/api/health") && http_health_ok(&web_addr, "/") {
+            emit_step(app, 5, "done", "Opening OraRaksha workspace...");
+            return Ok(target_url);
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+    let timeout_msg = format!("Timed out waiting for {target_url} to respond.");
+    emit_step(app, 5, "error", &timeout_msg);
+    Err(timeout_msg)
+}

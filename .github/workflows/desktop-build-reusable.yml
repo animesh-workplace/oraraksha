@@ -1,0 +1,120 @@
+name: Reusable Desktop Build
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        required: true
+        type: string
+      runner:
+        required: true
+        type: string
+      bundle_args:
+        required: false
+        type: string
+        default: ""
+      oraraksha_env:
+        required: false
+        type: string
+        default: "local"
+      oraraksha_tag:
+        required: false
+        type: string
+        default: ""
+      oraraksha_license_pubkey:
+        required: false
+        type: string
+        default: ""
+      tag_name:
+        required: true
+        type: string
+      release_name:
+        required: true
+        type: string
+      release_body:
+        required: true
+        type: string
+      prerelease:
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: write
+    env:
+      ORARAKSHA_ENV: ${{ inputs.oraraksha_env }}
+      ORARAKSHA_TAG: ${{ inputs.oraraksha_tag }}
+      ORARAKSHA_LICENSE_PUBKEY: ${{ inputs.oraraksha_license_pubkey }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Windows WSL2 rootfs artifact
+        if: inputs.platform == 'windows'
+        uses: actions/download-artifact@v4
+        with:
+          name: oraraksha-wsl-rootfs
+          path: .
+
+      - name: Installer size guard (NSIS limit is 2 GB)
+        if: inputs.platform == 'windows'
+        shell: bash
+        run: |
+          ls -l oraraksha-wsl-rootfs.tar.gz
+          test "$(stat -c %s oraraksha-wsl-rootfs.tar.gz)" -lt 1800000000
+
+      - name: Install Tauri Linux system dependencies
+        if: inputs.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libgtk-3-dev fuse3
+
+      - name: Download & verify rclone 1.76.0 for Linux
+        if: inputs.platform == 'linux'
+        run: |
+          mkdir -p desktop/src-tauri/bin
+          curl -fsSL -o /tmp/rclone.zip "https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-linux-amd64.zip"
+          echo "b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7  /tmp/rclone.zip" | sha256sum -c -
+          unzip -j /tmp/rclone.zip "*/rclone" -d desktop/src-tauri/bin
+          chmod +x desktop/src-tauri/bin/rclone
+          rm -f /tmp/rclone.zip
+
+      - name: Download rclone 1.76.0 for macOS
+        if: inputs.platform == 'macos'
+        shell: bash
+        run: |
+          mkdir -p desktop/src-tauri/bin
+          ARCH=$(uname -m)
+          if [ "$ARCH" = "arm64" ]; then RCLONE_ARCH="osx-arm64"; else RCLONE_ARCH="osx-amd64"; fi
+          curl -fsSL -o /tmp/rclone.zip "https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-${RCLONE_ARCH}.zip"
+          unzip -j /tmp/rclone.zip "*/rclone" -d desktop/src-tauri/bin
+          chmod +x desktop/src-tauri/bin/rclone
+          rm -f /tmp/rclone.zip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install desktop CLI dependencies & generate OS icons
+        working-directory: desktop
+        run: |
+          npm install
+          npx tauri icon app-icon.png
+
+      - name: Build desktop bundle & attach to release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop
+          args: ${{ inputs.bundle_args }}
+          tagName: ${{ inputs.tag_name }}
+          releaseName: ${{ inputs.release_name }}
+          releaseBody: ${{ inputs.release_body }}
+          releaseDraft: false
+          prerelease: ${{ inputs.prerelease }}
