@@ -492,41 +492,95 @@ fn open_file_location(app: AppHandle, project_dir: Option<String>, rel_path: Str
         target.push(comp);
     }
 
+    let mut existing_dir = target.parent().unwrap_or(&data_root).to_path_buf();
+    while !existing_dir.exists() {
+        let Some(parent) = existing_dir.parent() else {
+            existing_dir = data_root.clone();
+            break;
+        };
+        existing_dir = parent.to_path_buf();
+    }
+
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
         if target.exists() {
-            let arg = format!("/select,{}", target.to_string_lossy());
+            // explorer.exe requires /select, unquoted and only the path quoted.
+            let raw = format!("/select,\"{}\"", target.to_string_lossy());
             Command::new("explorer.exe")
-                .arg(arg)
+                .raw_arg(raw)
                 .spawn()
                 .map_err(|e| format!("Failed to open Explorer for '{}': {e}", target.display()))?;
         } else {
-            let dir = target.parent().unwrap_or(&data_root);
-            let open_dir = if dir.exists() { dir } else { &data_root };
             Command::new("explorer.exe")
-                .arg(open_dir.to_string_lossy().to_string())
+                .arg(existing_dir.to_string_lossy().to_string())
                 .spawn()
-                .map_err(|e| format!("Failed to open Explorer for '{}': {e}", open_dir.display()))?;
+                .map_err(|e| format!("Failed to open Explorer for '{}': {e}", existing_dir.display()))?;
         }
         return Ok(());
     }
     #[cfg(target_os = "macos")]
     {
         if target.exists() {
-            Command::new("open").args(["-R", &target.to_string_lossy()]).spawn().map_err(|e| format!("Failed to reveal '{}' in Finder: {e}", target.display()))?;
+            Command::new("open")
+                .args(["-R", &target.to_string_lossy()])
+                .spawn()
+                .map_err(|e| format!("Failed to reveal '{}' in Finder: {e}", target.display()))?;
         } else {
-            let dir = target.parent().unwrap_or(&data_root);
-            Command::new("open").arg(dir).spawn().map_err(|e| format!("Failed to open '{}': {e}", dir.display()))?;
+            Command::new("open")
+                .arg(&existing_dir)
+                .spawn()
+                .map_err(|e| format!("Failed to open '{}': {e}", existing_dir.display()))?;
         }
         return Ok(());
     }
     #[cfg(target_os = "linux")]
     {
-        let dir = target.parent().unwrap_or(&data_root);
-        let open_dir = if dir.exists() { dir } else { &data_root };
-        Command::new("xdg-open").arg(open_dir).spawn().map_err(|e| format!("Failed to open '{}' with xdg-open: {e}", open_dir.display()))?;
+        // Clear AppImage LD_LIBRARY_PATH so host file manager / dbus tools use system libs.
+        if target.exists() {
+            let file_uri = format!("file://{}", target.to_string_lossy());
+            let dbus_ok = Command::new("dbus-send")
+                .env_remove("LD_LIBRARY_PATH")
+                .env_remove("LD_PRELOAD")
+                .args([
+                    "--session",
+                    "--dest=org.freedesktop.FileManager1",
+                    "--type=method_call",
+                    "/org/freedesktop/FileManager1",
+                    "org.freedesktop.FileManager1.ShowItems",
+                    &format!("array:string:{file_uri}"),
+                    "string:",
+                ])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if dbus_ok {
+                return Ok(());
+            }
+        }
+        Command::new("xdg-open")
+            .env_remove("LD_LIBRARY_PATH")
+            .env_remove("LD_PRELOAD")
+            .arg(&existing_dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open '{}' with xdg-open: {e}", existing_dir.display()))?;
         Ok(())
     }
+}
+
+#[tauri::command]
+fn read_dropped_file(path: String) -> Result<tauri::ipc::Response, String> {
+    const MAX_DROP_BYTES: u64 = 100 * 1024 * 1024;
+    let p = PathBuf::from(path.trim());
+    let meta = fs::metadata(&p).map_err(|e| format!("Cannot access '{}': {e}", p.display()))?;
+    if !meta.is_file() {
+        return Err(format!("'{}' is not a regular file", p.display()));
+    }
+    if meta.len() > MAX_DROP_BYTES {
+        return Err("Dropped file exceeds 100 MB; please use Browse instead.".to_string());
+    }
+    let bytes = fs::read(&p).map_err(|e| format!("Failed to read '{}': {e}", p.display()))?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
@@ -1206,6 +1260,59 @@ fn resolve_rclone_bin(app: &AppHandle, path_env: &str) -> String {
 }
 
 #[cfg(not(target_os = "windows"))]
+fn detect_unix_runtime(path_env: &str) -> Option<&'static str> {
+    if cmd_ok("docker", &["info"], path_env) {
+        Some("docker")
+    } else if cmd_ok("podman", &["--version"], path_env) {
+        Some("podman")
+    } else if cmd_ok("docker", &["--version"], path_env) {
+        Some("docker")
+    } else {
+        None
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn stop_unix_containers(app: &AppHandle) {
+    let Ok(root) = oraraksha_home(app) else { return };
+    let path_env = augmented_path(&root.join("bin"));
+    let Some(runtime) = detect_unix_runtime(&path_env) else { return };
+    let Ok(res) = app.path().resource_dir() else { return };
+    let compose_path = res.join("compose.yml");
+    if !compose_path.exists() {
+        return;
+    }
+    let data_dir = root.join("data");
+    let res_dir = licensing::unix_mount_point();
+    let host_home = dirs::home_dir().unwrap_or_else(|| root.clone());
+    let _ = new_cmd(runtime)
+        .args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "down", "--remove-orphans"])
+        .env("PATH", &path_env)
+        .env("ORARAKSHA_IMAGE_TAG", option_env!("ORARAKSHA_TAG").filter(|s| !s.is_empty()).unwrap_or("latest"))
+        .env("ORARAKSHA_DATA_DIR", &data_dir)
+        .env("ORARAKSHA_RESOURCES_DIR", &res_dir)
+        .env("HOST_HOME", &host_home)
+        .status();
+}
+
+#[cfg(not(target_os = "windows"))]
+fn http_health_ok(host_port: &str, path: &str) -> bool {
+    let Ok(addr) = host_port.parse() else { return false };
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n");
+    if std::io::Write::write_all(&mut stream, req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 64];
+    let n = std::io::Read::read(&mut stream, &mut buf).unwrap_or(0);
+    let head = std::str::from_utf8(&buf[..n]).unwrap_or("");
+    head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")
+}
+
+#[cfg(not(target_os = "windows"))]
 fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
     emit_step(app, 1, "active", "Checking access key...");
     let lic = match licensing::ensure() {
@@ -1226,17 +1333,13 @@ fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
     let path_env = augmented_path(&bin_dir);
 
     emit_step(app, 1, "active", "Checking for Docker or Podman...");
-    let runtime = if cmd_ok("docker", &["info"], &path_env) {
-        "docker"
-    } else if cmd_ok("podman", &["--version"], &path_env) {
-        "podman"
-    } else if cmd_ok("docker", &["--version"], &path_env) {
-        "docker"
-    } else {
+    let Some(runtime) = detect_unix_runtime(&path_env) else {
         let msg = "Docker or Podman not found. Install Docker or Podman and click Retry.".to_string();
         emit_step(app, 1, "error", &msg);
         return Err(msg);
     };
+    // Ensure any leftover containers from an unclean exit release ports & FUSE mounts first.
+    stop_unix_containers(app);
     emit_step(app, 1, "done", format!("Container runtime ready ({runtime})"));
 
     if runtime == "podman" {
@@ -1359,11 +1462,12 @@ fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
     }
     emit_step(app, 4, "done", "OraRaksha containers started");
 
-    let addr = format!("127.0.0.1:{web_port}");
-    let target_url = format!("http://{addr}/");
-    emit_step(app, 5, "active", format!("Connecting to {target_url}..."));
+    let web_addr = format!("127.0.0.1:{web_port}");
+    let api_addr = format!("127.0.0.1:{api_port}");
+    let target_url = format!("http://{web_addr}/");
+    emit_step(app, 5, "active", format!("Waiting for OraRaksha API & UI at {target_url}..."));
     for _ in 0..120 {
-        if TcpStream::connect(&addr).is_ok() {
+        if http_health_ok(&api_addr, "/api/health") && http_health_ok(&web_addr, "/") {
             emit_step(app, 5, "done", "Opening OraRaksha workspace...");
             return Ok(target_url);
         }
@@ -1535,7 +1639,8 @@ fn main() {
             bootstrap_oraraksha,
             license_status,
             activate_license,
-            get_bootstrap_logs
+            get_bootstrap_logs,
+            read_dropped_file
         ])
         .build(tauri::generate_context!())
         .expect("error while building OraRaksha desktop");
@@ -1550,7 +1655,10 @@ fn main() {
                 }
             }
             #[cfg(not(target_os = "windows"))]
-            licensing::unix_unmount();
+            {
+                stop_unix_containers(app_handle);
+                licensing::unix_unmount();
+            }
         }
     });
 }

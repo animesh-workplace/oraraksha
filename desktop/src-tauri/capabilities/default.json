@@ -17,7 +17,8 @@
     "allow-bootstrap-oraraksha",
     "allow-license-status",
     "allow-activate-license",
-    "allow-get-bootstrap-logs"
+    "allow-get-bootstrap-logs",
+    "allow-read-dropped-file"
   ],
   "remote": {
     "urls": [
