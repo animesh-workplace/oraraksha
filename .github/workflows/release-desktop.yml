@@ -23,8 +23,8 @@ jobs:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
           TITLE: "OraRaksha DEV ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --prerelease --title "$TITLE" --notes "DEV build for manual testing (points at the dev server 10.10.6.80). Requires an access key. Bundles the WSL2 runtime and rclone, and mounts reference data read-only from the RustFS bucket."
+          gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "${{ github.repository }}" --prerelease --title "$TITLE" --notes "DEV build for manual testing (points at the dev server 10.10.6.80). Requires an access key. Bundles the WSL2 runtime and rclone, and mounts reference data read-only from the RustFS bucket."
 
   build-wsl-rootfs:
     needs: [prepare-release]
