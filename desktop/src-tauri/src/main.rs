@@ -1320,10 +1320,32 @@ fn bootstrap_unix_containers(app: &AppHandle) -> Result<String, String> {
     let image_tag = option_env!("ORARAKSHA_TAG")
         .filter(|s| !s.is_empty())
         .unwrap_or("latest");
+    // On Linux Docker Engine, run api/worker as the host user's UID:GID so bind-mounted
+    // data/db and data/projects are writable even when the host user is not UID 1000.
+    // On rootless Podman, UID 0 inside the container maps to the host user.
+    let (container_uid, container_gid) = {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if runtime == "podman" {
+                ("0".to_string(), "0".to_string())
+            } else if let Ok(meta) = fs::metadata(&root) {
+                (meta.uid().to_string(), meta.gid().to_string())
+            } else {
+                ("1000".to_string(), "1000".to_string())
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            ("1000".to_string(), "1000".to_string())
+        }
+    };
     let mut up = new_cmd(runtime);
     up.args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "up", "-d"])
         .env("PATH", &path_env)
         .env("ORARAKSHA_IMAGE_TAG", image_tag)
+        .env("CONTAINER_UID", &container_uid)
+        .env("CONTAINER_GID", &container_gid)
         .env("STANDALONE_PORT", web_port.to_string())
         .env("STANDALONE_API_PORT", api_port.to_string())
         .env("HOST_HOME", &host_home)

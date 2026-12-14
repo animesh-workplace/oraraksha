@@ -33,7 +33,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Access-key administration lives in a separate Nuxt app (admin-frontend/ at /oraraksha/admin/ on port 8005) rather than inside frontend/. Even when AUTH_DISABLED=true in standalone/dev mode, /admin/keys endpoints require a valid env-admin bearer token (credentials loaded via .env.admin to avoid... [backend/app/api/admin.py]
 
 ## Notes
-- Commit 3618456: ci: keep macOS rclone download step only in build-tauri-macos (files: .github/workflows/release-desktop.yml)
 - Silenced 5 Linux/macOS dead_code warnings in licensing.rs and preferred running Docker daemon over Podman in bootstrap_unix_containers to avoid rootless pasta /dev/net/tun errors
 - Commit 7f1389d: fix(desktop): prefer running Docker daemon on Linux/macOS and silence non-Windows warnings (files: desktop/src-tauri/src/licensing.rs,desktop/src-tauri/src/main.rs)
 - Pinned Linux/macOS compose ORARAKSHA_IMAGE_TAG to ORARAKSHA_TAG (release tag) in main.rs and passed NUXT_PUBLIC_DESKTOP_MODE=true + NUXT_PUBLIC_APP_VERSION in Dockerfile.web/release-images.yml so Linux/macOS never reuse stale :latest local images
@@ -43,6 +42,7 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit 2801ab5: feat(frontend,desktop,ci): update branding logos, collaboration footer, fixed/resizable edge docks, 75vw sidebar, and ubuntu-22.04 Linux build (files...
 - New feature: feat(frontend,desktop,ci): update branding logos, collaboration footer, fixed/resizable edge docks, 75vw sidebar, and ub [frontend/app/components/ResultStatsGrid.vue]
 - Fixed AppImage mount detection by reading /proc/mounts directly in licensing.rs instead of spawning mountpoint -q (LD_LIBRARY_PATH conflict), and paused macOS CI job in release-desktop.yml to focus on Windows + Linux
+- Commit a4f9988: fix(desktop,ci): parse /proc/mounts directly for Linux AppImage mount check and pause macOS build (files: .github/workflows/release-desktop.yml,desktop/src-tauri/src/licensing.rs)
 
 ## Key files
 - `frontend/app/pages/index.vue`
@@ -50,15 +50,15 @@ Replace this placeholder with a concise description of what this project does, w
 - `desktop/src-tauri/tauri.conf.json`
 - `deploy/standalone/compose.yml`
 - `desktop/src-tauri/Cargo.lock`
+- `.github/workflows/release-desktop.yml`
 - `desktop/src-tauri/Cargo.toml`
 - `desktop/package.json`
-- `.github/workflows/release-desktop.yml`
 - `frontend/app/layouts/default.vue`
 - `deploy/desktop/oraraksha-start.sh`
+- `desktop/src-tauri/src/licensing.rs`
 - `deploy/standalone/compose.dev.yml`
 - `desktop/ui/index.html`
 - `deploy/desktop/Dockerfile.wsl`
-- `desktop/src-tauri/src/licensing.rs`
 - `deploy/desktop/compose.yml`
 - `desktop/src-tauri/capabilities/default.json`
 - `frontend/nuxt.config.ts`
