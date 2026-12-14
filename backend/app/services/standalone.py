@@ -7,16 +7,15 @@ import json
 import os
 import re
 import shutil
-import sys
 import zipfile
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from app.config import settings
-
 from oraraksha_workflow_core.samplesheet import FASTQ_EXT, detect_pairs, pair_sample_id
+
+from app.config import settings
 
 REQUIRED_COLUMNS = ("patient_id", "sample_name", "sample_type", "fastq_path")
 MANIFEST_NAME = "standalone_manifest.json"
@@ -799,12 +798,12 @@ def compute_project_stats(project_dir: str, wf_state: dict[str, Any]) -> dict[st
         ("MapInsights", "mapinsights"),
         ("Reports", "reports"),
     ]
-    storage_breakdown = []
+    storage_breakdown: list[dict[str, Any]] = []
     for label, sub in storage_dirs:
         mb = _dir_size_mb(pdir / sub)
         if mb > 0:
             storage_breakdown.append({"name": label, "mb": mb})
-    total_mb = round(sum(item["mb"] for item in storage_breakdown), 2)
+    total_mb = round(sum(float(item["mb"]) for item in storage_breakdown), 2)
 
     return {
         "pipeline": {

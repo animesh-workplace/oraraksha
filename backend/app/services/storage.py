@@ -4,10 +4,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import sys
 from pathlib import Path
-
-from app.config import settings
 
 from oraraksha_workflow_core.samplesheet import (
     check_pairs_against_fastq,
@@ -17,6 +14,8 @@ from oraraksha_workflow_core.samplesheet import (
     parse_patients,
     parse_samplesheet,
 )
+
+from app.config import settings
 
 ALLOWED_UPLOAD_EXTENSIONS = {
     "fastq",

@@ -3,20 +3,19 @@ from __future__ import annotations
 
 import os
 import shutil
-
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Annotated
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.auth.deps import AdminUserDep, DbDep, _extract_token
 from app.auth.security import decode_access_token
 from app.config import settings
-from app.db.models import AccessKey, Activation, AnalysisConsumption, Project, User
+from app.db.models import AccessKey, AnalysisConsumption, Project, User
 from app.services import license as lic
 from app.services.storage import BUSY_STATES, sanitize_filename
 

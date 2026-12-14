@@ -20,6 +20,7 @@ celery_app.conf.worker_prefetch_multiplier = 1
 @worker_ready.connect
 def _recover_orphaned_jobs(**_kwargs: object) -> None:
     from sqlalchemy import update
+
     from app.db.models import JobRun, Project
     from app.db.session import SessionLocal
 

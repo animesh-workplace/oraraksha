@@ -6,6 +6,8 @@ _Last updated: 2026-12-14_
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
 
 ## Recent issues
+- [DONE] #0038 CI rootfs-mount-smoke failed pulling quay.io/minio/minio:latest with 401 Unauthorized [tests/e2e/rclone_mount_smoke.sh:15] (fixed)
+- [DONE] #0037 CI backend job failed editable pip install with Multiple top-level packages discovered in a flat-layout: app, alembic; ruff/mypy also had lint/type errors [backend/pyproject.toml] (fixed)
 - [DONE] #0036 Open Folder did not open exact folder or select file on Windows (quoted /select, arg) and Linux (AppImage LD_LIBRARY_PATH + xdg-open folder-only) [desktop/src-tauri/src/main.rs:495] (fixed)
 - [DONE] #0035 OPEN (Linux): Startup only polls TCP connect on web_port (8003) instead of api/health (8004), and config.py allowed_origins lacks fallback port 18003, causing Verify/CORS failures until page refresh [desktop/src-tauri/src/main.rs:1343] (fixed)
 - [DONE] #0034 OPEN (Linux): RunEvent::Exit unmounts rclone without stopping Docker/Podman compose stack, leaving stale FUSE mounts and forcing 18003/18004 port fallback on relaunch [desktop/src-tauri/src/main.rs:1543] (fixed)
@@ -14,9 +16,7 @@ Replace this placeholder with a concise description of what this project does, w
 - [DONE] #0031 Snakemake crashes with KeyError: getpwuid(): uid not found when Linux container runs as non-1000 host UID [deploy/desktop/compose.yml:33] (fixed)
 - [DONE] #0030 GitHub Actions prepare-release job fails with fatal: not a git repository when running gh release without actions/checkout [.github/workflows/release-desktop.yml:25] (fixed)
 - [DONE] #0029 Linux Docker api container fails alembic upgrade head with sqlite3.OperationalError when host UID != 1000 [deploy/desktop/compose.yml] (fixed)
-- [DONE] #0028 Celery worker crashed on Windows WSL2 (leaving analyses queued) with billiard.heap.Arena FileNotFoundError because prefork tried to mmap in missing/unmounted /dev/shm or 9P TMPDIR (fixed)
-- [DONE] #0027 Verify & Continue appeared to do nothing when /verify returned ok:false because handleStepNext stayed on Step 1 while verifyResult.errors only rendered on Step 2 (fixed)
-- ...and 27 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 29 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - Use multi-stage Dockerfile: lightweight Python 3.11 web image and micromamba worker image with ./resources mounted :ro and TMPDIR=/app/data/.tmp.
@@ -36,8 +36,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Added Compose full profile (redis/worker/web dev-only; default starts api-init/api/admin-ui for prod licensing), unified Windows http_health_ok parity, and sanitized/normalized release-desktop.yml (-dev tags -> local, other tags -> prod, always pre-release, no IPs in release notes).
 
 ## Notes
-- Switched build-tauri-linux in release-desktop.yml from ubuntu-latest to ubuntu-22.04 (glibc 2.35) for Ubuntu 22.04+ / Debian 12+ / RHEL 9+ compatibility
-- Commit 2801ab5: feat(frontend,desktop,ci): update branding logos, collaboration footer, fixed/resizable edge docks, 75vw sidebar, and ubuntu-22.04 Linux build (files...
 - New feature: feat(frontend,desktop,ci): update branding logos, collaboration footer, fixed/resizable edge docks, 75vw sidebar, and ub [frontend/app/components/ResultStatsGrid.vue]
 - Fixed AppImage mount detection by reading /proc/mounts directly in licensing.rs instead of spawning mountpoint -q (LD_LIBRARY_PATH conflict), and paused macOS CI job in release-desktop.yml to focus on Windows + Linux
 - Commit a4f9988: fix(desktop,ci): parse /proc/mounts directly for Linux AppImage mount check and pause macOS build (files: .github/workflows/release-desktop.yml,desktop/src-tauri/src/licensing.rs)
@@ -46,6 +44,8 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit 8e8be47: fix(ci): pass --repo to gh release in prepare-release job (files: .github/workflows/release-desktop.yml)
 - Commit be9965e: fix(desktop): set USER/LOGNAME in compose and use new logo on setup page (files: deploy/desktop/compose.yml,desktop/ui/index.html,desktop/ui/logo.png)
 - Commit c1df158: fix(desktop): cross-OS Open Folder, Linux shutdown/health parity, and WebKitGTK drag-and-drop (files: AGENTS.md,backend/app/config.py,desktop/src-tauri/build.rs,desktop/src-tauri/capabilities/default.json,desktop/src-tauri/gen/schemas/acl-manifests.json,desktop/src-tauri/gen/schem...
+- Commit e1b7461: refactor: NIBMG portal compliance, shared workflow core, cross-OS PlatformOps/RunnerBackend, and dev/prod profiles (files: .github/workflows/ci.yml,.github/workflows/desktop-build-reusable.yml,.github/workflows/release-desktop.yml,README.md,backend/app/api/projects.py,backend/app/...
+- Commit 216a48c: fix(backend): add shared workflow-core src to pytest pythonpath (files: backend/pyproject.toml)
 
 ## Key files
 - `frontend/app/pages/index.vue`
@@ -54,8 +54,8 @@ Replace this placeholder with a concise description of what this project does, w
 - `.github/workflows/release-desktop.yml`
 - `deploy/desktop/compose.yml`
 - `deploy/standalone/compose.yml`
-- `desktop/src-tauri/Cargo.toml`
 - `desktop/package.json`
+- `desktop/src-tauri/Cargo.toml`
 - `desktop/src-tauri/Cargo.lock`
 - `desktop/ui/index.html`
 - `frontend/app/layouts/default.vue`
