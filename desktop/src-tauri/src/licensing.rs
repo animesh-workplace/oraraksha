@@ -19,9 +19,12 @@ pub const IDENTIFIER: &str = "org.nibmg.oraraksha";
 
 /// WSL mount point of the bucket (ext4 inside the distro; invisible to Windows).
 pub const MOUNT_POINT: &str = "/mnt/oraraksha-resources";
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub const CACHE_DIR: &str = "/app/data-local/rclone-cache";
 pub const CACHE_MAX: &str = "50G";
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 const CRED_FILE: &str = "/run/oraraksha/cred.json";
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 const AWS_CONFIG: &str = "/run/oraraksha/aws-config";
 const PROFILE: &str = "oraraksha";
 
@@ -229,6 +232,7 @@ pub fn write_backend_lease(root: &Path, s: &StoredLicense) -> Result<(), String>
 
 // ----- credential / mount scripts (pure string builders so they are unit-testable) -----
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub fn cred_install_script() -> String {
     // stdin: line1 = credential_process JSON; aws config is generated here.
     let cfg = mount::aws_config(PROFILE, CRED_FILE).replace('\'', "'\\''");
@@ -238,6 +242,7 @@ pub fn cred_install_script() -> String {
     )
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub fn mount_script() -> String {
     let spec = MountSpec {
         env: env(),

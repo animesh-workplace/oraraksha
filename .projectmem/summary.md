@@ -33,38 +33,38 @@ Replace this placeholder with a concise description of what this project does, w
 - Access-key administration lives in a separate Nuxt app (admin-frontend/ at /oraraksha/admin/ on port 8005) rather than inside frontend/. Even when AUTH_DISABLED=true in standalone/dev mode, /admin/keys endpoints require a valid env-admin bearer token (credentials loaded via .env.admin to avoid... [backend/app/api/admin.py]
 
 ## Notes
-- New feature: feat(frontend,desktop): display release tag version in navbar and auto-upgrade WSL2 by tag [desktop/src-tauri/src/main.rs]
-- Commit ac565a5: feat(frontend,desktop): display release tag version in navbar and auto-upgrade WSL2 by tag (files: .github/workflows/release-desktop.yml,deploy/desktop/Dockerfile.wsl,desktop/src-tauri/src/main.rs,frontend/app/layouts/default.vue,frontend/nuxt.config.ts)
-- UI polish on results page: removed logScope stage/all switcher (always all logs), made Files/Logs edge dock draggable across viewport with edge-snap + localStorage persistence, and added skeleton loaders for initial DAG/telemetry loading
-- Replaced Download button in results file viewer with Open Folder (openInFolder); moved oraraksha-wsl-rootfs.tar.gz to tauri.windows.conf.json and added Linux (AppImage/deb) + macOS (dmg) build jobs to release-desktop.yml
 - New feature: feat(frontend,desktop,ci): replace results Download with Open Folder, draggable Files/Logs dock, skeleton loader, and ad [frontend/app/composables/useFileViewer.ts]
 - Commit c028460: feat(frontend,desktop,ci): replace results Download with Open Folder, draggable Files/Logs dock, skeleton loader, and add Linux/macOS CI builds (files...
 - Re-enabled tag-only push trigger (v*) in release-images.yml for Linux and macOS compose GHCR images
 - Commit 5a00497: ci: trigger GHCR image builds on v* tags for Linux and macOS (files: .github/workflows/release-images.yml)
 - Commit b762ace: ci: add explicit contents:write permissions to desktop release jobs (files: .github/workflows/release-desktop.yml)
 - Implemented Phase E/F Linux & macOS access-key gate + bundled rclone mount/nfsmount in licensing.rs, main.rs, mount.rs, compose.yml, tauri.{linux,macos}.conf.json, and release-desktop.yml (replacing hf buckets sync)
+- New feature: feat(desktop,ci): wire access-key gate and bundled rclone mount/nfsmount for Linux and macOS [desktop/license-core/src/mount.rs]
+- Commit 47e2863: feat(desktop,ci): wire access-key gate and bundled rclone mount/nfsmount for Linux and macOS (files: .github/workflows/release-desktop.yml,deploy/desktop/compose.yml,desktop/license-core/src/mount.rs,desktop/src-tauri/bin/.gitkeep,desktop/src-tauri/src/licensing.rs,desktop/src-tau...
+- Commit 3618456: ci: keep macOS rclone download step only in build-tauri-macos (files: .github/workflows/release-desktop.yml)
+- Silenced 5 Linux/macOS dead_code warnings in licensing.rs and preferred running Docker daemon over Podman in bootstrap_unix_containers to avoid rootless pasta /dev/net/tun errors
 
 ## Key files
 - `frontend/app/pages/index.vue`
-- `desktop/src-tauri/tauri.conf.json`
 - `desktop/src-tauri/src/main.rs`
+- `desktop/src-tauri/tauri.conf.json`
 - `deploy/standalone/compose.yml`
+- `desktop/src-tauri/Cargo.toml`
 - `desktop/src-tauri/Cargo.lock`
 - `desktop/package.json`
-- `desktop/src-tauri/Cargo.toml`
+- `.github/workflows/release-desktop.yml`
 - `deploy/desktop/oraraksha-start.sh`
 - `deploy/standalone/compose.dev.yml`
 - `desktop/ui/index.html`
 - `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
-- `.github/workflows/release-desktop.yml`
 - `desktop/src-tauri/capabilities/default.json`
 - `main.rs`
 - `frontend/app/composables/useLicenseStatus.ts`
 - `data/db/standalone.db`
+- `deploy/desktop/compose.yml`
 - `frontend/nuxt.config.ts`
 - `frontend/app/pages/projects/[id]/index.vue`
-- `//127.0.0.1`
 
 ## Open questions
 - None logged yet.
