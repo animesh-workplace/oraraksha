@@ -11,13 +11,12 @@ rule fastqc:
     threads: 1
     params:
         outdir=os.path.join(PROJECT_DIR, "fastqc"),
-        hook=os.path.join(SCRIPTS_DIR, "progress_hook.py"),
     shell:
         """
-        python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('fastqc', '{wildcards.fq_prefix}', 'fastqc', 'running')"
+        python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('fastqc', '{wildcards.fq_prefix}', 'fastqc', 'running')"
         mkdir -p "{params.outdir}"
         fastqc -t {threads} --outdir "{params.outdir}" "{input}"
-        python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('fastqc', '{wildcards.fq_prefix}', 'fastqc', 'completed')"
+        python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('fastqc', '{wildcards.fq_prefix}', 'fastqc', 'completed')"
         """
 
 
@@ -31,10 +30,10 @@ rule multiqc:
         outdir=os.path.join(PROJECT_DIR, "multiqc"),
     shell:
         """
-        python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('multiqc', 'project', 'multiqc', 'running')"
+        python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('multiqc', 'project', 'multiqc', 'running')"
         mkdir -p "{params.outdir}"
         multiqc "{params.fastqc_dir}" -o "{params.outdir}" --force
-        python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('multiqc', 'project', 'multiqc', 'completed')"
+        python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('multiqc', 'project', 'multiqc', 'completed')"
         """
 
 
@@ -52,7 +51,7 @@ rule trim_pe:
         heap=JAVA_MAX_HEAP,
     shell:
         """
-        python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('trimming', '{wildcards.sample}', 'trim_pe', 'running')"
+        python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('trimming', '{wildcards.sample}', 'trim_pe', 'running')"
         mkdir -p "$(dirname "{output.r1p}")"
         TRIMMOMATIC_BIN="$(command -v trimmomatic)"
         ENV_PREFIX="$(dirname "$(dirname "$TRIMMOMATIC_BIN")")"
@@ -63,5 +62,5 @@ rule trim_pe:
             "{input.r1}" "{input.r2}" \
             "{output.r1p}" "{output.r1u}" "{output.r2p}" "{output.r2u}" \
             $ILLUM SLIDINGWINDOW:4:20 MINLEN:36
-        python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('trimming', '{wildcards.sample}', 'trim_pe', 'completed')"
+        python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('trimming', '{wildcards.sample}', 'trim_pe', 'completed')"
         """

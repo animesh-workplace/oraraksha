@@ -1,12 +1,25 @@
-name: Build OraRaksha Desktop (DEV, Windows & Linux)
+name: Build OraRaksha Desktop (Windows & Linux)
 
-# DEV channel only: the installer is compiled against the local/dev server (ORARAKSHA_ENV=local,
-# http://10.10.6.80). Push a tag like `v0.3.0-dev.1` (or run manually) to build and create a
-# pre-release with the installer attached, for manual testing.
+# Channel normalization:
+# - Tags containing `-dev` build against `ORARAKSHA_ENV=local`
+# - Other `v*` tags build against `ORARAKSHA_ENV=prod` (requires ORARAKSHA_LICENSE_PUBKEY var)
+# All tag builds publish as pre-release until production verification is complete.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      include_macos:
+        description: "Also build macOS DMG (kept off until Windows & Linux are verified)"
+        type: boolean
+        required: false
+        default: false
+      channel:
+        description: "Target environment for manual dispatch (local or prod)"
+        type: choice
+        options: ["local", "prod"]
+        required: false
+        default: "local"
 
 permissions:
   contents: write
@@ -21,10 +34,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
-          TITLE: "OraRaksha DEV ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
+          TITLE: "OraRaksha ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
         run: |
           gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
-            gh release create "$TAG" --repo "${{ github.repository }}" --prerelease --title "$TITLE" --notes "DEV build for manual testing (points at the dev server 10.10.6.80). Requires an access key. Bundles the WSL2 runtime and rclone, and mounts reference data read-only from the RustFS bucket."
+            gh release create "$TAG" --repo "${{ github.repository }}" --prerelease --title "$TITLE" --notes "OraRaksha desktop pre-release build. Requires an access key and mounts reference data read-only from the configured bucket."
 
   build-wsl-rootfs:
     needs: [prepare-release]
@@ -47,104 +60,51 @@ jobs:
           path: oraraksha-wsl-rootfs.tar.gz
           retention-days: 3
 
-  build-tauri:
-    needs: [build-wsl-rootfs]
-    runs-on: windows-latest
-    permissions:
-      contents: write
-    env:
-      # Dev build: talks to 10.10.6.80. The license public key is fetched from the dev server at runtime.
-      ORARAKSHA_ENV: local
-      ORARAKSHA_TAG: ${{ github.ref_name }}
-    steps:
-      - uses: actions/checkout@v4
+  build-windows:
+    needs: [prepare-release, build-wsl-rootfs]
+    uses: ./.github/workflows/desktop-build-reusable.yml
+    secrets: inherit
+    with:
+      platform: windows
+      runner: windows-latest
+      oraraksha_env: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || (contains(github.ref_name, '-dev') && 'local' || 'prod') }}
+      oraraksha_tag: ${{ github.ref_name }}
+      oraraksha_license_pubkey: ${{ vars.ORARAKSHA_LICENSE_PUBKEY }}
+      tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
+      release_name: "OraRaksha ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
+      release_body: "OraRaksha desktop pre-release build. Requires an access key and mounts reference data read-only from the configured bucket."
+      prerelease: true
 
-      - name: Download rootfs (bundled into the installer)
-        uses: actions/download-artifact@v4
-        with:
-          name: oraraksha-wsl-rootfs
-          path: .
-
-      - name: Installer size guard (NSIS limit is 2 GB)
-        shell: bash
-        run: |
-          ls -l oraraksha-wsl-rootfs.tar.gz
-          test "$(stat -c %s oraraksha-wsl-rootfs.tar.gz)" -lt 1800000000
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install desktop CLI dependencies & generate OS icons
-        working-directory: desktop
-        run: |
-          npm install
-          npx tauri icon app-icon.png
-
-      - name: Build installer and attach to a pre-release
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          projectPath: desktop
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
-          releaseName: "OraRaksha DEV ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
-          releaseBody: "DEV build for manual testing (points at the dev server 10.10.6.80). Requires an access key. Bundles the WSL2 runtime and rclone, and mounts reference data read-only from the RustFS bucket."
-          releaseDraft: false
-          prerelease: true
-
-  build-tauri-linux:
+  build-linux:
     needs: [prepare-release]
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-    env:
-      ORARAKSHA_ENV: local
-      ORARAKSHA_TAG: ${{ github.ref_name }}
-    steps:
-      - uses: actions/checkout@v4
+    uses: ./.github/workflows/desktop-build-reusable.yml
+    secrets: inherit
+    with:
+      platform: linux
+      runner: ubuntu-22.04
+      bundle_args: "--bundles appimage,deb"
+      oraraksha_env: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || (contains(github.ref_name, '-dev') && 'local' || 'prod') }}
+      oraraksha_tag: ${{ github.ref_name }}
+      oraraksha_license_pubkey: ${{ vars.ORARAKSHA_LICENSE_PUBKEY }}
+      tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
+      release_name: "OraRaksha ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
+      release_body: "OraRaksha desktop pre-release build. Requires an access key and mounts reference data read-only from the configured bucket."
+      prerelease: true
 
-      - name: Install Tauri Linux system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libgtk-3-dev fuse3
-
-      - name: Download & verify rclone 1.76.0 for Linux
-        run: |
-          mkdir -p desktop/src-tauri/bin
-          curl -fsSL -o /tmp/rclone.zip "https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-linux-amd64.zip"
-          echo "b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7  /tmp/rclone.zip" | sha256sum -c -
-          unzip -j /tmp/rclone.zip "*/rclone" -d desktop/src-tauri/bin
-          chmod +x desktop/src-tauri/bin/rclone
-          rm -f /tmp/rclone.zip
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install desktop CLI dependencies & generate OS icons
-        working-directory: desktop
-        run: |
-          npm install
-          npx tauri icon app-icon.png
-
-      - name: Build Linux AppImage & deb and attach to pre-release
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          projectPath: desktop
-          args: --bundles appimage,deb
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
-          releaseName: "OraRaksha DEV ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
-          releaseBody: "DEV build for manual testing (points at the dev server 10.10.6.80). Requires an access key. Bundles the WSL2 runtime and rclone, and mounts reference data read-only from the RustFS bucket."
-          releaseDraft: false
-          prerelease: true
-
-  # macOS build (Phase F) paused for now to focus on Windows + Linux and keep CI fast.
+  # Wired into the reusable build workflow, switched off by default until Windows & Linux are verified.
+  build-macos:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.include_macos }}
+    needs: [prepare-release]
+    uses: ./.github/workflows/desktop-build-reusable.yml
+    secrets: inherit
+    with:
+      platform: macos
+      runner: macos-latest
+      bundle_args: "--bundles dmg"
+      oraraksha_env: ${{ inputs.channel || 'local' }}
+      oraraksha_tag: ${{ github.ref_name }}
+      oraraksha_license_pubkey: ${{ vars.ORARAKSHA_LICENSE_PUBKEY }}
+      tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
+      release_name: "OraRaksha ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
+      release_body: "OraRaksha desktop pre-release build. Requires an access key and mounts reference data read-only from the configured bucket."
+      prerelease: true

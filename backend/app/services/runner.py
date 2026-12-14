@@ -3,9 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import platform
-import shlex
-import shutil
 import signal
 import subprocess
 import threading
@@ -16,16 +13,11 @@ from app.config import settings
 from app.db.models import JobEvent, JobRun, Project
 from app.db.session import SessionLocal
 from app.services.events import event_bus
+from app.services.runners import select_runner
 from app.services.standalone import apply_retention_policy, compute_workflow_state
 from app.services.storage import reset_project_outputs
 
-STAGES_ORDER = ["fastqc", "multiqc", "trimming", "alignment", "qc", "calling", "annotation"]
-
-
-def _stage_pct(stage: str) -> int:
-    if stage not in STAGES_ORDER:
-        return 0
-    return int(((STAGES_ORDER.index(stage) + 1) / len(STAGES_ORDER)) * 95)
+from oraraksha_workflow_core.progress_hook import STAGES_ORDER, stage_for_rule, stage_pct
 
 
 def _record_event(
@@ -50,7 +42,7 @@ def _record_event(
         proj = db.get(Project, project_id)
         if proj is not None and stage in STAGES_ORDER:
             proj.current_stage = stage
-            proj.progress_pct = max(proj.progress_pct, _stage_pct(stage))
+            proj.progress_pct = max(proj.progress_pct, stage_pct(stage))
         db.commit()
         db.refresh(ev)
         wf_state = None
@@ -120,18 +112,7 @@ def build_snakemake_command(project_dir: str, analysis_mode: str, project_name: 
     if mode == "fresh":
         snakemake_args.append("--forceall")
 
-    if shutil.which("snakemake"):
-        return snakemake_args
-
-    pixi_bin = shutil.which("pixi")
-    if platform.system().lower() == "windows":
-        wsl = shutil.which("wsl") or shutil.which("wsl.exe")
-        if wsl:
-            joined = " ".join(shlex.quote(a) for a in snakemake_args)
-            return [wsl, "bash", "-lc", f"pixi run --manifest-path {shlex.quote(str(workflow_dir / 'pixi.toml'))} {joined}"]
-    if pixi_bin:
-        return [pixi_bin, "run", "--manifest-path", str(workflow_dir / "pixi.toml"), *snakemake_args]
-    return snakemake_args
+    return select_runner().wrap_snakemake_command(snakemake_args, workflow_dir)
 
 
 def execute_snakemake_job(project_id: int, job_run_id: int, mode: str = "fresh") -> str:
@@ -220,12 +201,12 @@ def execute_snakemake_job(project_id: int, job_run_id: int, mode: str = "fresh")
                 if stripped.startswith("ORARAKSHA_EVENT "):
                     try:
                         ev = json.loads(stripped[len("ORARAKSHA_EVENT ") :])
-                        ev_stage = "report" if ev.get("rule") == "patient_pdf" else ev.get("stage", "running")
+                        ev_stage = stage_for_rule(ev.get("rule", ""), ev.get("stage", "running"))
                         active_stage = ev_stage
                         _record_event(
                             project_id,
                             job_run_id,
-                            ev.get("stage", "running"),
+                            ev_stage,
                             ev.get("sample", "project"),
                             ev.get("rule", ""),
                             ev.get("state", "running"),
@@ -236,21 +217,9 @@ def execute_snakemake_job(project_id: int, job_run_id: int, mode: str = "fresh")
                 else:
                     if stripped.startswith("localrule ") and stripped.endswith(":"):
                         rname = stripped[len("localrule ") : -1].strip()
-                        rule_to_stage = {
-                            "fastqc": "fastqc",
-                            "multiqc": "multiqc",
-                            "trim_pe": "trimming",
-                            "bwa_align": "alignment",
-                            "mapinsights_qc": "qc",
-                            "mutect2_paired": "calling",
-                            "mutect2_tumoronly": "calling",
-                            "germline_calling": "calling",
-                            "annovar_annotate": "annotation",
-                            "filter_and_csv": "annotation",
-                            "patient_pdf": "report",
-                        }
-                        if rname in rule_to_stage:
-                            active_stage = rule_to_stage[rname]
+                        mapped = stage_for_rule(rname)
+                        if mapped:
+                            active_stage = mapped
                     try:
                         with open(stage_logs_dir / f"{active_stage}.log", "a", encoding="utf-8") as sfh:
                             sfh.write(line)

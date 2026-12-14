@@ -86,7 +86,9 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       apiBase: process.env.NUXT_PUBLIC_API_BASE || '/api',
-      wsOrigin: process.env.NUXT_PUBLIC_WS_ORIGIN || 'ws://127.0.0.1:8004',
+      httpPort: Number(process.env.HTTP_PORT || process.env.STANDALONE_PORT || 8003),
+      apiPort: Number(process.env.STANDALONE_API_PORT || 8004),
+      wsOrigin: process.env.NUXT_PUBLIC_WS_ORIGIN || `ws://127.0.0.1:${process.env.STANDALONE_API_PORT || '8004'}`,
       desktopMode: process.env.NUXT_PUBLIC_DESKTOP_MODE === 'true',
       standaloneMode: process.env.NUXT_PUBLIC_STANDALONE_MODE !== 'false',
       appVersion: process.env.NUXT_PUBLIC_APP_VERSION || 'v0.3.0-dev.6',

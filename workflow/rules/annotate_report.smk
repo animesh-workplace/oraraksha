@@ -42,7 +42,7 @@ rule annovar_annotate:
     shell:
         """
         set -euo pipefail
-        python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('annotation', '{wildcards.prefix}', 'annovar_annotate', 'running')"
+        python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('annotation', '{wildcards.prefix}', 'annovar_annotate', 'running')"
         mkdir -p "$(dirname "{output.ann_vcf}")"
         if [ "{params.mode}" = "germline" ]; then
             bcftools annotate -x INFO/AC,INFO/AF,INFO/AN -O v -o "{params.a_in}" "{input.vcf}"
@@ -53,7 +53,7 @@ rule annovar_annotate:
             -out "{params.out_prefix}" -protocol "{params.protocol}" -operation "{params.op}" \
             -nastring . -vcfinput -polish -remove -thread {threads}
         rm -f "{params.a_in}"
-        python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('annotation', '{wildcards.prefix}', 'annovar_annotate', 'completed')"
+        python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('annotation', '{wildcards.prefix}', 'annovar_annotate', 'completed')"
         """
 
 
@@ -71,13 +71,13 @@ rule filter_and_csv:
     shell:
         """
         set -euo pipefail
-        python "{SCRIPTS_DIR}/vcf_to_csv.py" \
+        python -m oraraksha_workflow_core.vcf_to_csv \
             --vcf "{input.ann_vcf}" \
             --out-csv "{output.ann_csv}" \
             --prefix "{wildcards.prefix}" \
             --tumor-sample "{params.tsm}" \
             --normal-sample "{params.nsm}"
-        python "{SCRIPTS_DIR}/filter_variants.py" \
+        python -m oraraksha_workflow_core.filter_variants \
             --input-csv "{output.ann_csv}" \
             --subset-csv "{output.subset_csv}" \
             --final-csv "{output.final_csv}" \
@@ -105,9 +105,9 @@ rule patient_pdf:
     shell:
         """
         set -euo pipefail
-        python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('report', '{wildcards.prefix}', 'patient_pdf', 'running')"
+        python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('report', '{wildcards.prefix}', 'patient_pdf', 'running')"
         mkdir -p "$(dirname "{output.pdf}")"
-        python "{SCRIPTS_DIR}/report_pdf.py" \
+        python -m oraraksha_workflow_core.report_pdf \
             --final-csv "{input.final_csv}" \
             --pdf-out "{output.pdf}" \
             --prefix "{wildcards.prefix}" \
@@ -121,5 +121,5 @@ rule patient_pdf:
             --patients-tsv "{params.patients}" \
             --mane-file "{params.mane}" \
             --mi-root "{params.mi_root}"
-        python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('annotation', '{wildcards.prefix}', 'patient_pdf', 'completed')"
+        python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('report', '{wildcards.prefix}', 'patient_pdf', 'completed')"
         """

@@ -26,7 +26,7 @@ if ANALYSIS_MODE == "somatic_tumoronly":
         shell:
             """
             set -euo pipefail
-            python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'mutect2_tumoronly', 'running')"
+            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'mutect2_tumoronly', 'running')"
             mkdir -p "$(dirname "{output.manual}")"
             export JAVA_TOOL_OPTIONS="-Xmx{params.heap}"
             gatk Mutect2 -R "{input.ref}" -I "{input.bam}" -tumor "{wildcards.prefix}" \
@@ -35,7 +35,7 @@ if ANALYSIS_MODE == "somatic_tumoronly":
             gatk FilterMutectCalls -R "{input.ref}" -V "{output.unfilt}" -O "{output.filt}"
             bcftools filter -i "{params.expr}" -O z -o "{output.manual}" "{output.filt}"
             bcftools index -t "{output.manual}"
-            python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'mutect2_tumoronly', 'completed')"
+            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'mutect2_tumoronly', 'completed')"
             """
 
 
@@ -64,7 +64,7 @@ elif ANALYSIS_MODE == "somatic_paired":
         shell:
             """
             set -euo pipefail
-            python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'mutect2_paired', 'running')"
+            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'mutect2_paired', 'running')"
             mkdir -p "$(dirname "{output.manual}")"
             export JAVA_TOOL_OPTIONS="-Xmx{params.heap}"
             gatk Mutect2 -R "{input.ref}" -I "{input.tbam}" -tumor "{params.tsm}" \
@@ -74,5 +74,5 @@ elif ANALYSIS_MODE == "somatic_paired":
             gatk FilterMutectCalls -R "{input.ref}" -V "{output.unfilt}" -O "{output.filt}"
             bcftools filter -i "{params.expr}" -O z -o "{output.manual}" "{output.filt}"
             bcftools index -t "{output.manual}"
-            python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'mutect2_paired', 'completed')"
+            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'mutect2_paired', 'completed')"
             """

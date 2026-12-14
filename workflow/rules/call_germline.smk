@@ -25,7 +25,7 @@ if ANALYSIS_MODE == "germline":
         shell:
             """
             set -euo pipefail
-            python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'germline_calling', 'running')"
+            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'germline_calling', 'running')"
             mkdir -p "$(dirname "{output.manual}")"
             export JAVA_TOOL_OPTIONS="-Xmx{params.heap}"
             gatk HaplotypeCaller -R "{input.ref}" -I "{input.bam}" --native-pair-hmm-threads {threads} {params.bed} -O "{output.raw}"
@@ -35,5 +35,5 @@ if ANALYSIS_MODE == "germline":
             bcftools view -f PASS -m2 -M2 -O z -o "{output.passed}" "{output.flagged}"
             bcftools filter -i "{params.expr}" -O z -o "{output.manual}" "{output.passed}"
             bcftools index -t "{output.manual}"
-            python -c "import sys; sys.path.insert(0, '{SCRIPTS_DIR}'); from progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'germline_calling', 'completed')"
+            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'germline_calling', 'completed')"
             """

@@ -1,65 +1,51 @@
 # OraRaksha v2 Portal
 
-OraRaksha v2 is a modular targeted sequencing somatic and germline variant analysis platform built around a shared **Pixi + Snakemake 8+** bioinformatics core, **FastAPI + Celery + SQLAlchemy 2 / Alembic** backend, **Nuxt 4 (Bun)** frontend, and **Tauri v2** cross-platform desktop shell.
-
-## Architecture Overview
-
-1. **Web Portal (`/oraraksha/` — Two-Server Topology):**
-   - **Server A (Web Host):** Outer Nginx + Anubis (`127.0.0.1:${HTTP_PORT}`, default `8004`) → internal rootless Nginx (`nginx:1.30-alpine`) → **Nuxt 4 (Bun)** + **FastAPI** + **PostgreSQL** + **Redis**. Uploads (25 MB resumable chunks) write directly to an `sshfs`/`rclone` mount backed by Server B's local storage.
-   - **Server B (Heavy Compute Host):** **Celery Worker (`Pixi + Snakemake 8+`)** operating directly on its own local NVMe storage (`data/projects/` + `resources/:ro`), connecting outbound over SSH tunnel/WireGuard to Server A's Redis and PostgreSQL.
-2. **Universal Desktop App (`desktop/` — Linux & Windows):**
-   - **Tauri v2** wrapping the static Nuxt UI + local FastAPI sidecar + SQLite, with a **Local / Remote Server** switcher.
-   - **Linux:** runs `Pixi + Snakemake` locally.
-   - **Windows:** runs natively without requiring WSL2/Docker/Admin (connects to a remote Linux FastAPI server + views local reports/CSVs), and auto-unlocks local execution if WSL2 or Docker is already present.
+OraRaksha v2 is a targeted sequencing somatic and germline variant analysis platform built around a shared **Pixi + Snakemake 8+** bioinformatics core (`linux-64`), **FastAPI + Celery + SQLAlchemy 2 / Alembic** backend, **Nuxt 4 (Bun)** frontend & admin portal, and **Tauri v2** cross-platform desktop app (Windows WSL2, Linux Docker/Podman, macOS Docker/Podman).
 
 ## Repository Layout
 
 | Path | Purpose |
 | :--- | :--- |
-| `workflow/` | Shared `pixi.toml`, Snakemake 8+ `Snakefile` + `rules/*.smk`, variant/CSV/MANE/ReportLab scripts & unit tests |
-| `backend/` | FastAPI API, JWT cookie/bearer auth, chunked uploads, SSE stream, Alembic migrations, Celery worker & pytest suite |
-| `frontend/` | Nuxt 4 + Bun UI (`bun run build` for `/oraraksha/` SSR; `bun run generate` for Desktop SPA) |
-| `desktop/` | Tauri v2 Windows + Linux shell (`src-tauri/`) + sidecar packager |
-| `deploy/server-a/` | Hardened Web Compose stack (`postgres`, `redis`, `api`, `frontend`, `nginx`, `anubis`) |
-| `deploy/server-b/` | Heavy compute worker Compose + systemd + SSH tunnel units |
-| `docker/nginx/` | Outer-Nginx snippet (`host-nginx-snippet.conf`) and self-contained 503 `maintenance.html` |
-| `scripts/` | `sync-host-nginx.sh`, `check-production.sh`, `setup-ssh-tunnel.sh` |
+| `packages/oraraksha-workflow-core/` | Installable shared Python package (`samplesheet`, `filter_variants`, `mane_lookup`, `vcf_to_csv`, `report_pdf`, `progress_hook` / `ORARAKSHA_EVENT`) |
+| `workflow/` | `pixi.toml` (`linux-64`), Snakemake 8+ `Snakefile` & `rules/*.smk` |
+| `backend/` | FastAPI API, licensing/STS gate, chunked uploads, WebSocket stream, Alembic migrations, Celery worker & `pytest` suite |
+| `frontend/` | Nuxt 4 + Bun UI (`/oraraksha/` web SSR and `/` desktop mode) |
+| `admin-frontend/` | Nuxt 4 + Bun key-management admin UI (`/oraraksha/admin/`) |
+| `desktop/` | Tauri v2 shell (`src-tauri/src/platform/{windows,linux,macos}.rs`), `license-core/` Rust crate, and setup UI (`ui/`) |
+| `deploy/standalone/` | Dockerfiles (`Dockerfile.api`, `Dockerfile.web`, `Dockerfile.admin`) for the portal stack |
+| `deploy/desktop/` | Desktop container compose (`compose.yml`), Windows WSL2 rootfs (`Dockerfile.wsl`), and `oraraksha-start.sh` |
+| `docker/nginx/` | Outer-Nginx snippet (`host-nginx-snippet.conf`) synced into `research-nibmg/infra/nginx/portals.d/` |
+| `maintenance/` | Self-contained 503 maintenance page (`oraraksha.html`) |
+| `docker-compose.yml` | NIBMG-compliant portal Compose stack (`redis`, `api-init`, `api`, `worker`, `web`, `admin-ui`) |
+| `docker-compose.podman.yml` | Rootless Podman overlay (`userns_mode: keep-id` on UID-pinned services) |
+| `docker-compose.dev.yml` | Source-mounted local dev Compose stack (Nuxt HMR + Uvicorn `--reload`) |
 
 ## Quick Start
 
-### 1. Configure `.env`
+### 1. Run Tests Locally
 
 ```bash
-cp .env.example .env
-# Generate SECRET_KEY and ANUBIS_ED25519_PRIVATE_KEY_HEX:
-openssl rand -hex 32
-openssl rand -hex 32
-# Generate ADMIN_PASSWORD_HASH:
-cd backend && python -m app.cli hash-password
+# Shared workflow core tests
+cd packages/oraraksha-workflow-core && python -m pytest -v
+
+# Backend API, licensing, and Alembic tests
+cd backend && python -m pytest -v
+
+# Desktop Rust & license-core tests
+cargo test --manifest-path desktop/license-core/Cargo.toml
+cargo test --manifest-path desktop/src-tauri/Cargo.toml
+
+# Frontend Bun build
+cd frontend && bun install && bun run build
 ```
 
-### 2. Run Tests Locally
+### 2. Run as an NIBMG Portal (from `research-nibmg` root)
 
 ```bash
-# Workflow unit tests (uses Pixi or env/main Python with reportlab)
-./env/main/bin/python -m pytest workflow/tests -v
-
-# Backend API + Alembic migration tests
-cd backend && pytest -v
-
-# Frontend Bun build + static Desktop export
-cd frontend && bun install && bun run build && bun run generate
+pixi run portal-up oraraksha        # Starts docker-compose.yml (+ docker-compose.podman.yml on Podman)
+pixi run portal-up oraraksha --dev  # Source-mounted HMR dev stack (docker-compose.dev.yml)
+pixi run infra-sync-portals         # Syncs docker/nginx/host-nginx-snippet.conf
+pixi run infra-validate             # Validates ports, binds, and Nginx snippets
 ```
 
-### 3. Deploy Server A & Server B
-
-```bash
-# On Server A:
-docker compose -f deploy/server-a/docker-compose.yml --env-file .env up -d --build
-./scripts/sync-host-nginx.sh /etc/nginx/portals.d /var/www/maintenance
-sudo nginx -t && sudo systemctl reload nginx
-
-# On Server B (via Docker or systemd):
-./scripts/setup-ssh-tunnel.sh tunnel oraraksha@server-a
-docker compose -f deploy/server-b/docker-compose.worker.yml --env-file .env up -d --build
-```
+All published ports bind strictly to `127.0.0.1` and read `HTTP_PORT` (default `8003`), `STANDALONE_API_PORT` (default `8004`), and `ADMIN_PORT` (default `8006`).

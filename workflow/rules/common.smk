@@ -3,11 +3,7 @@ import glob
 import os
 import sys
 
-SCRIPTS_DIR = os.path.join(workflow.basedir, "scripts")
-if SCRIPTS_DIR not in sys.path:
-    sys.path.insert(0, SCRIPTS_DIR)
-
-from samplesheet import (  # noqa: E402
+from oraraksha_workflow_core.samplesheet import (
     check_pairs_against_fastq,
     detect_pairs,
     fastq_sample_ids,

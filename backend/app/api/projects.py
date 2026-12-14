@@ -24,15 +24,7 @@ from app.services.storage import (
     project_folder_path,
     samplesheet_status,
 )
-import sys
-from pathlib import Path
-from app.config import settings
-
-WORKFLOW_SCRIPTS = Path(settings.workflow_dir) / "scripts"
-if str(WORKFLOW_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(WORKFLOW_SCRIPTS))
-
-from samplesheet import detect_pairs, list_fastqs, pair_sample_id, read_rows  # noqa: E402
+from oraraksha_workflow_core.samplesheet import detect_pairs, list_fastqs, pair_sample_id, read_rows
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 

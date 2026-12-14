@@ -7,8 +7,9 @@ services:
   redis:
     image: redis:7.4.2-alpine
     container_name: oraraksha-standalone-redis
+    profiles: ["full"]
     restart: unless-stopped
-    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    user: "${PORTAL_UID:-${APP_UID:-1000}}:${PORTAL_GID:-${APP_GID:-1000}}"
     command: ["redis-server", "--save", "", "--appendonly", "no", "--dir", "/tmp"]
     networks:
       - oraraksha-standalone-net
@@ -27,21 +28,53 @@ services:
       timeout: 5s
       retries: 5
 
-  api:
+  api-init:
     build:
-      context: ../..
+      context: .
       dockerfile: deploy/standalone/Dockerfile.api
       args:
-        APP_UID: "${APP_UID:-1000}"
-        APP_GID: "${APP_GID:-1000}"
+        APP_UID: "${PORTAL_UID:-${APP_UID:-1000}}"
+        APP_GID: "${PORTAL_GID:-${APP_GID:-1000}}"
+    image: oraraksha-standalone-core:local
+    container_name: oraraksha-standalone-api-init
+    restart: "no"
+    user: "0:0"
+    command:
+      - sh
+      - -c
+      - >-
+        mkdir -p /app/data/db /app/data/projects /app/data/.tmp /app/data/backups &&
+        chown -R "${PORTAL_UID:-${APP_UID:-1000}}:${PORTAL_GID:-${APP_GID:-1000}}" /app/data
+    volumes:
+      - "./data:/app/data"
+    networks:
+      - oraraksha-standalone-net
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 32
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/standalone/Dockerfile.api
+      args:
+        APP_UID: "${PORTAL_UID:-${APP_UID:-1000}}"
+        APP_GID: "${PORTAL_GID:-${APP_GID:-1000}}"
     image: oraraksha-standalone-core:local
     container_name: oraraksha-standalone-api
     restart: unless-stopped
-    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    user: "${PORTAL_UID:-${APP_UID:-1000}}:${PORTAL_GID:-${APP_GID:-1000}}"
     env_file:
-      - path: ../../.env.license
+      - path: .env.license
         required: false
-      - path: ../../.env.admin
+      - path: .env.admin
         required: false
     environment:
       API_PREFIX: "/api"
@@ -60,17 +93,19 @@ services:
       TMPDIR: "/app/data/.tmp"
       THREADS: "${THREADS:-4}"
       JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
+      HTTP_PORT: "${HTTP_PORT:-${STANDALONE_PORT:-8003}}"
+      STANDALONE_API_PORT: "${STANDALONE_API_PORT:-8004}"
     volumes:
-      - "../../data:/app/data"
-      - "../../resources:/app/resources:ro"
+      - "./data:/app/data"
+      - "./resources:/app/resources:ro"
       - "${HOST_HOME:-/home}:${HOST_HOME:-/home}:ro"
     ports:
       - "127.0.0.1:${STANDALONE_API_PORT:-8004}:8000"
     networks:
       - oraraksha-standalone-net
     depends_on:
-      redis:
-        condition: service_healthy
+      api-init:
+        condition: service_completed_successfully
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=256m
@@ -84,11 +119,12 @@ services:
   worker:
     image: oraraksha-standalone-core:local
     container_name: oraraksha-standalone-worker
+    profiles: ["full"]
     restart: unless-stopped
-    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    user: "${PORTAL_UID:-${APP_UID:-1000}}:${PORTAL_GID:-${APP_GID:-1000}}"
     command: ["sh", "-c", "exec /app/workflow/.pixi/envs/default/bin/celery -A app.worker.celery_app worker --loglevel=INFO --concurrency=1"]
     env_file:
-      - path: ../../.env.license
+      - path: .env.license
         required: false
     environment:
       RUNNER_MODE: "celery"
@@ -104,8 +140,8 @@ services:
       THREADS: "${THREADS:-4}"
       JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
     volumes:
-      - "../../data:/app/data"
-      - "../../resources:/app/resources:ro"
+      - "./data:/app/data"
+      - "./resources:/app/resources:ro"
       - "${HOST_HOME:-/home}:${HOST_HOME:-/home}:ro"
     networks:
       - oraraksha-standalone-net
@@ -114,6 +150,8 @@ services:
         condition: service_healthy
       api:
         condition: service_healthy
+      api-init:
+        condition: service_completed_successfully
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=512m
@@ -131,26 +169,26 @@ services:
       retries: 3
 
   web:
+    profiles: ["full"]
     build:
-      context: ../..
+      context: .
       dockerfile: deploy/standalone/Dockerfile.web
       args:
-        APP_UID: "${APP_UID:-1000}"
-        APP_GID: "${APP_GID:-1000}"
+        APP_UID: "${PORTAL_UID:-${APP_UID:-1000}}"
+        APP_GID: "${PORTAL_GID:-${APP_GID:-1000}}"
         NUXT_APP_BASE_URL: "${PORTAL_BASE_PATH:-/oraraksha}/"
         NUXT_PUBLIC_API_BASE: "${PORTAL_BASE_PATH:-/oraraksha}/api"
     container_name: oraraksha-standalone-web
     restart: unless-stopped
-    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    user: "${PORTAL_UID:-${APP_UID:-1000}}:${PORTAL_GID:-${APP_GID:-1000}}"
     environment:
       NUXT_APP_BASE_URL: "${PORTAL_BASE_PATH:-/oraraksha}/"
       NUXT_PUBLIC_API_BASE: "${PORTAL_BASE_PATH:-/oraraksha}/api"
-      # NUXT_PUBLIC_WS_ORIGIN points to the API port (STANDALONE_API_PORT) for WebSocket connections to the FastAPI backend
       NUXT_PUBLIC_WS_ORIGIN: "ws://127.0.0.1:${STANDALONE_API_PORT:-8004}"
       NUXT_PUBLIC_STANDALONE_MODE: "true"
       API_INTERNAL_ORIGIN: "http://api:8000"
     ports:
-      - "127.0.0.1:${STANDALONE_PORT:-8003}:3000"
+      - "127.0.0.1:${HTTP_PORT:-${STANDALONE_PORT:-8003}}:3000"
     networks:
       - oraraksha-standalone-net
     depends_on:
@@ -173,22 +211,22 @@ services:
 
   admin-ui:
     build:
-      context: ../..
+      context: .
       dockerfile: deploy/standalone/Dockerfile.admin
       args:
-        APP_UID: "${APP_UID:-1000}"
-        APP_GID: "${APP_GID:-1000}"
+        APP_UID: "${PORTAL_UID:-${APP_UID:-1000}}"
+        APP_GID: "${PORTAL_GID:-${APP_GID:-1000}}"
         NUXT_APP_BASE_URL: "${PORTAL_BASE_PATH:-/oraraksha}/admin/"
         NUXT_PUBLIC_API_BASE: "${PORTAL_BASE_PATH:-/oraraksha}/api"
     image: oraraksha-standalone-admin:local
     container_name: oraraksha-standalone-admin
     restart: unless-stopped
-    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    user: "${PORTAL_UID:-${APP_UID:-1000}}:${PORTAL_GID:-${APP_GID:-1000}}"
     environment:
       NUXT_APP_BASE_URL: "${PORTAL_BASE_PATH:-/oraraksha}/admin/"
       NUXT_PUBLIC_API_BASE: "${PORTAL_BASE_PATH:-/oraraksha}/api"
     ports:
-      - "127.0.0.1:${STANDALONE_ADMIN_PORT:-8005}:3000"
+      - "127.0.0.1:${ADMIN_PORT:-8006}:3000"
     networks:
       - oraraksha-standalone-net
     depends_on:

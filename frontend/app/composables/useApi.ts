@@ -1,15 +1,33 @@
+function allowedDesktopPorts(config: ReturnType<typeof useRuntimeConfig>): Set<string> {
+  const ports = new Set<string>(['3000'])
+  for (const raw of [config.public.httpPort, config.public.apiPort]) {
+    const n = Number(raw)
+    if (Number.isInteger(n) && n > 0) {
+      ports.add(String(n))
+      if (n + 10_000 <= 65_535) ports.add(String(n + 10_000))
+    }
+  }
+  try {
+    const baseUrl = new URL(String(config.public.apiBase || ''))
+    if (baseUrl.port) ports.add(baseUrl.port)
+  } catch {
+    // relative apiBase such as /api or /oraraksha/api
+  }
+  return ports
+}
+
 export function useApiBase(): string {
   const config = useRuntimeConfig()
   if (import.meta.client && config.public.desktopMode) {
     const custom = localStorage.getItem('oraraksha_api_base')
     if (custom && custom.trim()) {
       const trimmed = custom.trim().replace(/\/+$/, '')
-      // Only accept loopback origins (127.0.0.1 or localhost) on expected standalone ports.
+      // Only accept loopback origins (127.0.0.1 or localhost) on configured standalone/fallback ports.
       // Drop stale keys pointing at dead/foreign origins to prevent fetch failures.
       try {
         const url = new URL(trimmed)
-        if ((url.hostname === '127.0.0.1' || url.hostname === 'localhost')
-          && (url.port === '8003' || url.port === '8004' || url.port === '18003' || url.port === '18004')) {
+        const allowed = allowedDesktopPorts(config)
+        if ((url.hostname === '127.0.0.1' || url.hostname === 'localhost') && allowed.has(url.port)) {
           return trimmed
         }
       } catch {
