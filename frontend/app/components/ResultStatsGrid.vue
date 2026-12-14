@@ -278,7 +278,6 @@ onBeforeUnmount(() => {
           Analysis Telemetry &amp; Result Metrics
         </h2>
       </div>
-      <span class="text-xs font-mono text-slate-500">Live ECharts Summary</span>
     </div>
 
     <!-- Clean 2x2 Soothing Squircle Bento Grid -->
