@@ -312,10 +312,9 @@ pub fn unix_install_creds(creds: &BucketCredentials) -> Result<(), String> {
 pub fn unix_is_mounted(mp: &Path) -> bool {
     #[cfg(target_os = "linux")]
     {
-        return std::process::Command::new("mountpoint")
-            .args(["-q", &mp.to_string_lossy()])
-            .status()
-            .map(|s| s.success())
+        let target = mp.to_string_lossy();
+        return fs::read_to_string("/proc/mounts")
+            .map(|m| m.lines().any(|l| l.split_whitespace().nth(1) == Some(target.as_ref())))
             .unwrap_or(false);
     }
     #[cfg(target_os = "macos")]
@@ -412,6 +411,12 @@ pub fn unix_mount(rclone_bin: &str, need_allow_other: bool) -> Result<PathBuf, S
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         return Err(format!("rclone mount failed: {}", stderr.trim()));
+    }
+    for _ in 0..20 {
+        if unix_is_mounted(&mp) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
     }
     if !unix_is_mounted(&mp) {
         return Err(format!("rclone exited cleanly but '{}' is not mounted.", mp.display()));

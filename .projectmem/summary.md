@@ -33,9 +33,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Access-key administration lives in a separate Nuxt app (admin-frontend/ at /oraraksha/admin/ on port 8005) rather than inside frontend/. Even when AUTH_DISABLED=true in standalone/dev mode, /admin/keys endpoints require a valid env-admin bearer token (credentials loaded via .env.admin to avoid... [backend/app/api/admin.py]
 
 ## Notes
-- Implemented Phase E/F Linux & macOS access-key gate + bundled rclone mount/nfsmount in licensing.rs, main.rs, mount.rs, compose.yml, tauri.{linux,macos}.conf.json, and release-desktop.yml (replacing hf buckets sync)
-- New feature: feat(desktop,ci): wire access-key gate and bundled rclone mount/nfsmount for Linux and macOS [desktop/license-core/src/mount.rs]
-- Commit 47e2863: feat(desktop,ci): wire access-key gate and bundled rclone mount/nfsmount for Linux and macOS (files: .github/workflows/release-desktop.yml,deploy/desktop/compose.yml,desktop/license-core/src/mount.rs,desktop/src-tauri/bin/.gitkeep,desktop/src-tauri/src/licensing.rs,desktop/src-tau...
 - Commit 3618456: ci: keep macOS rclone download step only in build-tauri-macos (files: .github/workflows/release-desktop.yml)
 - Silenced 5 Linux/macOS dead_code warnings in licensing.rs and preferred running Docker daemon over Podman in bootstrap_unix_containers to avoid rootless pasta /dev/net/tun errors
 - Commit 7f1389d: fix(desktop): prefer running Docker daemon on Linux/macOS and silence non-Windows warnings (files: desktop/src-tauri/src/licensing.rs,desktop/src-tauri/src/main.rs)
@@ -43,6 +40,9 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit 75e0fd8: fix(desktop,ci): auto-enable Linux user_allow_other, pin GHCR tag, pass desktop frontend build args, and use Celery --pool=solo (files...
 - Removed Live ECharts Summary text from ResultStatsGrid, fixed Logs button on left edge (with resizable popup height) and Files button on right edge in projects/[id]/index.vue
 - Switched build-tauri-linux in release-desktop.yml from ubuntu-latest to ubuntu-22.04 (glibc 2.35) for Ubuntu 22.04+ / Debian 12+ / RHEL 9+ compatibility
+- Commit 2801ab5: feat(frontend,desktop,ci): update branding logos, collaboration footer, fixed/resizable edge docks, 75vw sidebar, and ubuntu-22.04 Linux build (files...
+- New feature: feat(frontend,desktop,ci): update branding logos, collaboration footer, fixed/resizable edge docks, 75vw sidebar, and ub [frontend/app/components/ResultStatsGrid.vue]
+- Fixed AppImage mount detection by reading /proc/mounts directly in licensing.rs instead of spawning mountpoint -q (LD_LIBRARY_PATH conflict), and paused macOS CI job in release-desktop.yml to focus on Windows + Linux
 
 ## Key files
 - `frontend/app/pages/index.vue`
@@ -53,18 +53,18 @@ Replace this placeholder with a concise description of what this project does, w
 - `desktop/src-tauri/Cargo.toml`
 - `desktop/package.json`
 - `.github/workflows/release-desktop.yml`
+- `frontend/app/layouts/default.vue`
 - `deploy/desktop/oraraksha-start.sh`
 - `deploy/standalone/compose.dev.yml`
 - `desktop/ui/index.html`
 - `deploy/desktop/Dockerfile.wsl`
-- `frontend/app/layouts/default.vue`
 - `desktop/src-tauri/src/licensing.rs`
 - `deploy/desktop/compose.yml`
 - `desktop/src-tauri/capabilities/default.json`
+- `frontend/nuxt.config.ts`
 - `main.rs`
-- `frontend/app/composables/useLicenseStatus.ts`
-- `data/db/standalone.db`
 - `frontend/app/pages/projects/[id]/index.vue`
+- `frontend/app/composables/useLicenseStatus.ts`
 
 ## Open questions
 - None logged yet.
