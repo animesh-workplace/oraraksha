@@ -42,3 +42,13 @@ via the MCP tools and the summary will follow.
 Do not re-scan source files when MCP tools can give you the same
 answer for a fraction of the tokens a re-scan costs. This is not optional.
 <!-- <<< projectmem bridge <<< -->
+
+## Cross-OS Desktop Parity Checklist (MANDATORY)
+
+Before pushing any desktop tag or modifying `desktop/src-tauri/`, `deploy/desktop/`, or `tauri*.conf.json`, verify all 4 invariants across **Windows (WSL2 + WebView2)**, **Linux (Docker/Podman + WebKitGTK)**, and **macOS (Docker/Podman + WebKit)** — never assume a Windows fix carries over automatically:
+
+1. **Startup Readiness:** Wait for HTTP `200` on `/api/health` (not just a TCP socket on `web_port`) before redirecting the WebView to the app.
+2. **Shutdown Cleanup:** On `RunEvent::Exit`, stop all spawned services/containers (`WslKeepAlive` on Windows; `compose down` on Linux/macOS) **before** unmounting `rclone` so no stale FUSE mounts or occupied ports remain.
+3. **Relaunch Idempotency & Permissions:** Closing and reopening must reuse the same ports (`8003`/`8004`) cleanly without stale mounts or UID/GID mismatches (run Linux Docker `api`/`worker` with host `UID:GID`, `HOME=/home/appuser`, `USER=appuser`, `LOGNAME=appuser`; match `allowed_origins` for any fallback port).
+4. **Native Desktop Interactions:** Verify drag-and-drop (WebView2 HTML5 `drop` vs WebKitGTK `tauri://drag-drop`), Browse, and Open Folder (`open_file_location`) in that OS's native WebView.
+

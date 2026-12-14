@@ -1,4 +1,17 @@
 {
+  "app": {
+    "windows": [
+      {
+        "title": "OraRaksha — Standalone Sequencing & Variant Explorer",
+        "width": 1360,
+        "height": 880,
+        "minWidth": 1024,
+        "minHeight": 680,
+        "resizable": true,
+        "dragDropEnabled": true
+      }
+    ]
+  },
   "bundle": {
     "resources": {
       "../../deploy/desktop/compose.yml": "compose.yml",

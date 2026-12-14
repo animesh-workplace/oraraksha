@@ -14,8 +14,22 @@ const emit = defineEmits<{
   (e: "change", file: File | null): void;
 }>();
 
+const wrapperEl = ref<HTMLElement | null>(null);
 const inputEl = ref<HTMLInputElement | null>(null);
 let pond: FilePond.FilePond | null = null;
+let unlistenDragDrop: (() => void) | null = null;
+
+function hitsDropZone(pos?: { x?: number; y?: number }): boolean {
+  if (!wrapperEl.value || !pos || typeof pos.x !== "number" || typeof pos.y !== "number") {
+    return false;
+  }
+  const rect = wrapperEl.value.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return false;
+  const dpr = window.devicePixelRatio || 1;
+  const inRect = (x: number, y: number) =>
+    x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  return inRect(pos.x, pos.y) || (dpr !== 1 && inRect(pos.x / dpr, pos.y / dpr));
+}
 
 function buildIdleTemplate() {
   const headline =
@@ -56,7 +70,7 @@ function buildIdleTemplate() {
   `;
 }
 
-onMounted(() => {
+onMounted(async () => {
   if (!import.meta.client || !inputEl.value) return;
   pond = FilePond.create(inputEl.value, {
     allowMultiple: false,
@@ -71,16 +85,43 @@ onMounted(() => {
       emit("change", null);
     },
   });
+
+  const tauri = (window as any).__TAURI__;
+  if (tauri?.event?.listen && tauri?.core?.invoke) {
+    try {
+      unlistenDragDrop = await tauri.event.listen(
+        "tauri://drag-drop",
+        async (event: { payload?: { paths?: string[]; position?: { x: number; y: number } } }) => {
+          const paths = event?.payload?.paths;
+          if (!paths?.length || !pond || !hitsDropZone(event?.payload?.position)) return;
+          const filePath = paths[0];
+          const fileName = filePath.split(/[\\/]/).pop() || "dropped-file";
+          try {
+            const buf = await tauri.core.invoke("read_dropped_file", { path: filePath });
+            const file = new File([buf], fileName);
+            await pond.removeFiles();
+            await pond.addFile(file);
+          } catch (e) {
+            console.error("tauri://drag-drop read failed:", e);
+          }
+        },
+      );
+    } catch (e) {
+      console.error("Failed to attach tauri://drag-drop listener:", e);
+    }
+  }
 });
 
 onBeforeUnmount(() => {
+  unlistenDragDrop?.();
+  unlistenDragDrop = null;
   pond?.destroy();
   pond = null;
 });
 </script>
 
 <template>
-  <div class="oraraksha-pond" :class="tone ? `oraraksha-pond--${tone}` : ''">
+  <div ref="wrapperEl" class="oraraksha-pond" :class="tone ? `oraraksha-pond--${tone}` : ''">
     <input ref="inputEl" type="file" :accept="accept" />
   </div>
 </template>
