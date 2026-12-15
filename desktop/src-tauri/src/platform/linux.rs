@@ -103,7 +103,7 @@ impl PlatformOps for LinuxPlatform {
     }
 
     fn on_exit(&self, app: &AppHandle) {
-        unix_common::stop_unix_containers(app);
+        unix_common::stop_unix_containers(app, "linux");
         licensing::unix_unmount();
     }
 }

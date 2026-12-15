@@ -47,7 +47,7 @@ pub fn detect_unix_runtime(path_env: &str) -> Option<&'static str> {
     }
 }
 
-pub fn stop_unix_containers(app: &AppHandle) {
+pub fn stop_unix_containers(app: &AppHandle, os_tag: &str) {
     let Ok(root) = oraraksha_home(app) else { return };
     let path_env = augmented_path(&root.join("bin"));
     let Some(runtime) = detect_unix_runtime(&path_env) else { return };
@@ -62,6 +62,7 @@ pub fn stop_unix_containers(app: &AppHandle) {
     let _ = Command::new(runtime)
         .args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "down", "--remove-orphans"])
         .env("PATH", &path_env)
+        .env("ORARAKSHA_OS", os_tag)
         .env("ORARAKSHA_IMAGE_TAG", option_env!("ORARAKSHA_TAG").filter(|s| !s.is_empty()).unwrap_or("latest"))
         .env("ORARAKSHA_DATA_DIR", &data_dir)
         .env("ORARAKSHA_RESOURCES_DIR", &res_dir)
@@ -163,7 +164,8 @@ where
         emit_step(app, 1, "error", &msg);
         return Err(msg);
     };
-    stop_unix_containers(app);
+    let os_tag = if is_linux { "linux" } else { "macos" };
+    stop_unix_containers(app, os_tag);
     emit_step(app, 1, "done", format!("Container runtime ready ({runtime})"));
 
     if runtime == "podman" {
@@ -229,6 +231,7 @@ where
     let mut up = Command::new(runtime);
     up.args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "up", "-d"])
         .env("PATH", &path_env)
+        .env("ORARAKSHA_OS", os_tag)
         .env("ORARAKSHA_IMAGE_TAG", image_tag)
         .env("CONTAINER_UID", &container_uid)
         .env("CONTAINER_GID", &container_gid)

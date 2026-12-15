@@ -78,7 +78,7 @@ impl PlatformOps for MacosPlatform {
     }
 
     fn on_exit(&self, app: &AppHandle) {
-        unix_common::stop_unix_containers(app);
+        unix_common::stop_unix_containers(app, "macos");
         licensing::unix_unmount();
     }
 }
