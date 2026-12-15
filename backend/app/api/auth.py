@@ -1,6 +1,8 @@
 """Authentication endpoints with HttpOnly cookie + Bearer token support."""
 from __future__ import annotations
 
+from typing import Literal, cast
+
 from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -19,7 +21,7 @@ def _set_auth_cookie(response: Response, token: str) -> None:
         key=settings.cookie_name,
         value=token,
         httponly=True,
-        samesite=settings.cookie_samesite,
+        samesite=cast(Literal["lax", "strict", "none"], settings.cookie_samesite),
         secure=settings.cookie_secure,
         path=settings.resolved_cookie_path(),
         max_age=settings.access_token_expire_minutes * 60,

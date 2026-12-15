@@ -43,7 +43,6 @@ ignore = ["E501"]
 python_version = "3.11"
 ignore_missing_imports = true
 warn_unused_ignores = true
-disable_error_code = ["union-attr", "attr-defined", "arg-type", "assignment", "operator", "type-var"]
 
 [tool.fastapi]
 entrypoint = "app.main:app"

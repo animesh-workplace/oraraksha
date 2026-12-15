@@ -1,19 +1,23 @@
 """Resumable chunked file upload endpoints (25 MB chunks -> sshfs/rclone or local storage)."""
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, File, Header, HTTPException, Query, Request, UploadFile, status
 from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.api.projects import get_owned_project
 from app.auth.deps import CurrentUserDep, DbDep
 from app.config import settings
-from app.db.models import UploadSession
+from app.db.models import Project, UploadSession
 from app.schemas.upload import (
     UploadChunkResponse,
     UploadCompleteResponse,
@@ -41,6 +45,32 @@ class SheetJsonPayload(BaseModel):
     rows: list[PairRow]
 
 
+def cleanup_stale_uploads(db: Session, ttl_hours: int | None = None) -> int:
+    """Abort expired upload sessions and delete orphaned .part files."""
+    hours = settings.upload_session_ttl_hours if ttl_hours is None else ttl_hours
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    stale = (
+        db.execute(
+            select(UploadSession).where(
+                UploadSession.status == "active",
+                UploadSession.created_at < cutoff,
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not stale:
+        return 0
+    for sess in stale:
+        proj = db.get(Project, sess.project_id)
+        if proj and proj.directory:
+            part = Path(proj.directory) / ".uploading" / f"{sess.id}.part"
+            part.unlink(missing_ok=True)
+        sess.status = "aborted"
+    db.commit()
+    return len(stale)
+
+
 @router.post("/init", response_model=UploadInitResponse, status_code=status.HTTP_201_CREATED)
 def init_upload(
     pid: int,
@@ -51,6 +81,15 @@ def init_upload(
     proj = get_owned_project(db, principal, pid)
     if proj.status in BUSY_STATES:
         raise HTTPException(status_code=409, detail="Uploads disabled while analysis is active")
+
+    cleanup_stale_uploads(db)
+    active_count = db.execute(
+        select(func.count())
+        .select_from(UploadSession)
+        .where(UploadSession.project_id == proj.id, UploadSession.status == "active")
+    ).scalar_one()
+    if active_count >= settings.max_active_uploads_per_project:
+        raise HTTPException(status_code=429, detail="Too many active upload sessions for this project")
 
     fn = sanitize_filename(payload.filename)
     if not fn or not is_allowed_upload(fn):
@@ -94,15 +133,27 @@ async def upload_chunk(
     principal: CurrentUserDep,
     db: DbDep,
     chunk_index: Annotated[int, Query(ge=0)],
+    x_chunk_sha256: Annotated[str | None, Header(alias="X-Chunk-SHA256")] = None,
 ) -> UploadChunkResponse:
     proj = get_owned_project(db, principal, pid)
-    sess = db.get(UploadSession, upload_id)
-    if sess is None or sess.project_id != proj.id or sess.status != "active":
+    sess = (
+        db.execute(
+            select(UploadSession)
+            .where(UploadSession.id == upload_id, UploadSession.project_id == proj.id)
+            .with_for_update()
+        )
+        .scalar_one_or_none()
+    )
+    if sess is None or sess.status != "active":
         raise HTTPException(status_code=404, detail="Upload session not found")
 
     body = await request.body()
     if len(body) > sess.chunk_size + 1024:
         raise HTTPException(status_code=413, detail="Chunk exceeds configured chunk_size")
+    if x_chunk_sha256 is not None:
+        digest = hashlib.sha256(body).hexdigest()
+        if digest != x_chunk_sha256.strip().lower():
+            raise HTTPException(status_code=400, detail="Chunk checksum mismatch")
 
     part_path = Path(proj.directory) / ".uploading" / f"{upload_id}.part"
     part_path.parent.mkdir(parents=True, exist_ok=True)

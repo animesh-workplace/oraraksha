@@ -7,7 +7,7 @@ ARG APP_GID=1000
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app/backend:/app/packages/oraraksha-workflow-core/src
+    PYTHONPATH=/app/backend
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates procps \
@@ -16,11 +16,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN groupadd -g "${APP_GID}" appuser \
     && useradd -m -u "${APP_UID}" -g "${APP_GID}" -s /usr/sbin/nologin appuser
 
+COPY --chown=${APP_UID}:${APP_GID} packages/oraraksha-workflow-core /app/packages/oraraksha-workflow-core
 WORKDIR /app/workflow
 COPY workflow/pixi.toml workflow/pixi.lock* ./
 RUN pixi install -e default && pixi clean cache --yes || pixi install -e default
 
-COPY --chown=${APP_UID}:${APP_GID} packages/oraraksha-workflow-core /app/packages/oraraksha-workflow-core
 COPY --chown=${APP_UID}:${APP_GID} workflow /app/workflow
 COPY --chown=${APP_UID}:${APP_GID} backend /app/backend
 

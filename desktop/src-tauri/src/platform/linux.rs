@@ -1,12 +1,108 @@
 use std::fs;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::Duration;
 use tauri::AppHandle;
 
-use crate::{emit_step, licensing, DriveInfo};
+use crate::{emit_log, emit_step, licensing, run_streaming, DriveInfo};
 
 use super::{unix_common, PlatformOps};
+
+const PIXI_VERSION: &str = "v0.41.4";
+const PODMAN_PIXI_TOML: &str = r#"[workspace]
+name = "oraraksha-podman"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+podman = "*"
+crun = "*"
+conmon = "*"
+fuse-overlayfs = "*"
+slirp4netns = "*"
+netavark = "*"
+docker-compose = "*"
+"#;
+
+fn install_pixi_podman(app: &AppHandle, root: &Path, path_env: &str) -> Result<(), String> {
+    emit_step(app, 1, "active", "Docker/Podman not found — installing Podman via Pixi (one-time)...");
+    let bin_dir = root.join("bin");
+    let env_dir = root.join("podman-env");
+    fs::create_dir_all(&bin_dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&env_dir).map_err(|e| e.to_string())?;
+
+    let pixi_bin = bin_dir.join("pixi");
+    if !pixi_bin.is_file() {
+        let url = format!(
+            "https://github.com/prefix-dev/pixi/releases/download/{PIXI_VERSION}/pixi-x86_64-unknown-linux-musl.tar.gz"
+        );
+        emit_log(app, format!("Downloading Pixi {PIXI_VERSION}..."));
+        let dl_cmd = format!(
+            "curl -fsSL '{url}' | tar -xz -C '{}' pixi",
+            bin_dir.display()
+        );
+        let mut c = Command::new("sh");
+        c.args(["-c", &dl_cmd]).env("PATH", path_env);
+        run_streaming(app, c).map_err(|e| format!("Failed to download Pixi for Podman install: {e}"))?;
+        let mut perms = fs::metadata(&pixi_bin).map_err(|e| e.to_string())?.permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&pixi_bin, perms).map_err(|e| e.to_string())?;
+    }
+
+    let manifest = env_dir.join("pixi.toml");
+    fs::write(&manifest, PODMAN_PIXI_TOML).map_err(|e| e.to_string())?;
+
+    let mut install = Command::new(&pixi_bin);
+    install
+        .args(["install", "--manifest-path", manifest.to_str().unwrap_or("pixi.toml")])
+        .env("PATH", path_env);
+    run_streaming(app, install).map_err(|e| format!("Failed to install Podman via Pixi: {e}"))?;
+
+    let env_bin = env_dir.join(".pixi/envs/default/bin");
+    for tool in ["podman", "docker-compose"] {
+        let src = env_bin.join(tool);
+        let dst = bin_dir.join(tool);
+        if src.is_file() && !dst.exists() {
+            let _ = std::os::unix::fs::symlink(&src, &dst);
+        }
+    }
+    emit_log(app, "Podman + Compose installed via Pixi.");
+    Ok(())
+}
+
+fn ensure_podman_socket(app: &AppHandle, path_env: &str) {
+    emit_step(app, 2, "active", "Starting rootless Podman socket...");
+    let _ = Command::new("systemctl")
+        .args(["--user", "start", "podman.socket"])
+        .env("PATH", path_env)
+        .status();
+
+    let sock = unix_common::podman_socket_path();
+    if sock.exists() {
+        return;
+    }
+    if let Some(parent) = sock.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let uri = format!("unix://{}", sock.display());
+    if Command::new("podman")
+        .args(["system", "service", "--time=0", &uri])
+        .env("PATH", path_env)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok()
+    {
+        for _ in 0..25 {
+            if sock.exists() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
 
 pub struct LinuxPlatform;
 
@@ -79,13 +175,8 @@ impl PlatformOps for LinuxPlatform {
         unix_common::bootstrap_containers(
             app,
             true,
-            |app, path_env| {
-                emit_step(app, 2, "active", "Starting rootless Podman socket...");
-                let _ = Command::new("systemctl")
-                    .args(["--user", "start", "podman.socket"])
-                    .env("PATH", path_env)
-                    .status();
-            },
+            install_pixi_podman,
+            ensure_podman_socket,
             |runtime, root| {
                 if runtime == "podman" {
                     ("0".to_string(), "0".to_string())

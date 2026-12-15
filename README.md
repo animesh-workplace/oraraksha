@@ -10,7 +10,7 @@ OraRaksha v2 is a targeted sequencing somatic and germline variant analysis plat
 | `workflow/` | `pixi.toml` (`linux-64`), Snakemake 8+ `Snakefile` & `rules/*.smk` |
 | `backend/` | FastAPI API, licensing/STS gate, chunked uploads, WebSocket stream, Alembic migrations, Celery worker & `pytest` suite |
 | `frontend/` | Nuxt 4 + Bun UI (`/oraraksha/` web SSR and `/` desktop mode) |
-| `admin-frontend/` | Nuxt 4 + Bun key-management admin UI (`/oraraksha/admin/`) |
+| `admin-frontend/` | Separate Nuxt 4 + Bun key-management admin UI (`/oraraksha/admin/`), intentionally air-gapped from `frontend/` so production can host licensing without the `full` research workbench |
 | `desktop/` | Tauri v2 shell (`src-tauri/src/platform/{windows,linux,macos}.rs`), `license-core/` Rust crate, and setup UI (`ui/`) |
 | `deploy/standalone/` | Dockerfiles (`Dockerfile.api`, `Dockerfile.web`, `Dockerfile.admin`) for the portal stack |
 | `deploy/desktop/` | Desktop container compose (`compose.yml`), Windows WSL2 rootfs (`Dockerfile.wsl`), and `oraraksha-start.sh` |

@@ -61,6 +61,7 @@ impl PlatformOps for MacosPlatform {
         unix_common::bootstrap_containers(
             app,
             false,
+            |_app, _root, _path_env| Ok(()),
             |app, path_env| {
                 if !unix_common::cmd_ok("podman", &["info"], path_env) {
                     emit_step(app, 2, "active", "Starting Podman VM...");

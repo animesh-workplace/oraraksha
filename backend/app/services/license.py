@@ -7,7 +7,7 @@ import hmac
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, overload
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
@@ -23,6 +23,14 @@ from app.db.models import AccessKey, Activation, AnalysisConsumption
 
 def now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+@overload
+def as_utc(dt: datetime) -> datetime: ...
+
+
+@overload
+def as_utc(dt: None) -> None: ...
 
 
 def as_utc(dt: datetime | None) -> datetime | None:
@@ -170,7 +178,7 @@ def consume(db: Session, key: AccessKey, project_ref: str) -> None:
         )
         .values(used_analyses=AccessKey.used_analyses + 1)
     )
-    if res.rowcount == 0:
+    if getattr(res, "rowcount", 0) == 0:
         db.rollback()
         raise deny("quota_exhausted", "This access key has no analyses remaining.")
     db.add(AnalysisConsumption(key_id=key.id, project_ref=project_ref))

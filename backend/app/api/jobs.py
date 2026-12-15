@@ -1,16 +1,17 @@
 """Job start/stop/resume endpoints and SSE live progress stream."""
 from __future__ import annotations
 
+import shutil
 from collections.abc import AsyncIterable
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.projects import get_owned_project
-from app.auth.deps import CurrentUserDep, DbDep
+from app.auth.deps import CurrentUserDep, DbDep, authenticate_websocket
 from app.config import settings
 from app.db.models import JobEvent, JobRun, Project
 from app.schemas.job import JobEventOut, JobRunSummary, StartJobRequest
@@ -21,6 +22,22 @@ from app.services.standalone import compute_workflow_state
 from app.services.storage import BUSY_STATES, project_has_fastqs, samplesheet_status
 
 router = APIRouter(prefix="/projects/{pid}", tags=["jobs"])
+
+
+def _check_disk_space_for_start(project_dir: str) -> None:
+    min_gb = settings.min_free_gb_to_start
+    if min_gb <= 0:
+        return
+    probe = Path(project_dir)
+    if not probe.exists():
+        probe = settings.resolved_projects_dir()
+    probe.mkdir(parents=True, exist_ok=True)
+    free_gb = shutil.disk_usage(probe).free / (1024**3)
+    if free_gb < min_gb:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Insufficient disk space: {free_gb:.1f} GB free, at least {min_gb} GB required.",
+        )
 
 
 @router.post("/start", response_model=JobRunSummary)
@@ -39,6 +56,33 @@ def start_project(
         st, msg = samplesheet_status(proj.analysis_mode, proj.directory)
         if st != "ok":
             raise HTTPException(status_code=400, detail=msg)
+    _check_disk_space_for_start(proj.directory)
+
+    prev_status = proj.status
+    prev_stage = proj.current_stage
+    prev_progress = proj.progress_pct
+    prev_retention = proj.retention_policy
+    prev_error = proj.error_message
+
+    # Atomic conditional state transition closes concurrent /start TOCTOU race
+    new_vals: dict[str, object] = {
+        "status": "queued",
+        "current_stage": "queued",
+        "retention_policy": payload.retention_policy,
+        "error_message": None,
+    }
+    if payload.mode == "fresh":
+        new_vals["progress_pct"] = 0
+    updated = db.execute(
+        update(Project)
+        .where(Project.id == proj.id, Project.status.notin_(BUSY_STATES))
+        .values(**new_vals)
+    )
+    if getattr(updated, "rowcount", 0) != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Analysis is already running or queued")
+    db.commit()
+    db.refresh(proj)
 
     # Desktop licensing: consume one analysis (no-op unless LICENSE_ENFORCE=true).
     # Only a fresh run consumes quota; resuming a previously started project is idempotent per ref.
@@ -46,7 +90,16 @@ def start_project(
         select(func.count()).select_from(JobRun).where(JobRun.project_id == proj.id, JobRun.snakemake_mode == "fresh")
     ).scalar_one()
     n = fresh_runs + 1 if payload.mode == "fresh" else max(fresh_runs, 1)
-    enforce_license(f"project-{proj.id}-{proj.created_at.isoformat()}-fresh{n}")
+    try:
+        enforce_license(f"project-{proj.id}-{proj.created_at.isoformat()}-fresh{n}")
+    except Exception:
+        proj.status = prev_status
+        proj.current_stage = prev_stage
+        proj.progress_pct = prev_progress
+        proj.retention_policy = prev_retention
+        proj.error_message = prev_error
+        db.commit()
+        raise
 
     run = JobRun(
         project_id=proj.id,
@@ -55,12 +108,6 @@ def start_project(
         status="queued",
     )
     db.add(run)
-    proj.status = "queued"
-    proj.current_stage = "queued"
-    proj.retention_policy = payload.retention_policy
-    proj.error_message = None
-    if payload.mode == "fresh":
-        proj.progress_pct = 0
     db.commit()
     db.refresh(run)
 
@@ -151,12 +198,27 @@ def _load_snapshot_from_db(db: Session, pid: int) -> dict | None:
 
 @router.websocket("/ws")
 async def websocket_events(websocket: WebSocket, pid: int, db: DbDep) -> None:
-    await websocket.accept()
+    principal = authenticate_websocket(websocket, db)
+    if principal is None:
+        db.close()
+        await websocket.close(code=4401)
+        return
+    proj = db.get(Project, pid)
+    if proj is None:
+        db.close()
+        await websocket.close(code=4404)
+        return
+    if proj.user_id != principal.id and not principal.is_admin:
+        db.close()
+        await websocket.close(code=4403)
+        return
+
     snap = _load_snapshot_from_db(db, pid)
     db.close()
     if snap is None:
         await websocket.close(code=4404)
         return
+    await websocket.accept()
     try:
         await websocket.send_json(
             {

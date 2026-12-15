@@ -10,6 +10,9 @@ python = ">=3.11,<3.12"
 pandas = ">=2.2"
 reportlab = ">=4.2"
 
+[pypi-dependencies]
+oraraksha-workflow-core = { path = "../packages/oraraksha-workflow-core", editable = true }
+
 [feature.pipeline]
 platforms = ["linux-64"]
 
@@ -57,4 +60,4 @@ desktop-api = { features = ["desktop-api"] }
 [tasks]
 dry-run = "snakemake --snakefile Snakefile --profile config/profiles/local --dry-run"
 run-local = "snakemake --snakefile Snakefile --profile config/profiles/local"
-test = "pytest tests"
+test = "pytest ../packages/oraraksha-workflow-core/tests"

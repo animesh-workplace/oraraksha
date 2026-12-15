@@ -198,7 +198,7 @@ def revoke_key(kid: int, admin: KeyAdminDep, db: DbDep) -> dict[str, object]:
 def extend_key(kid: int, body: KeyExtendIn, admin: KeyAdminDep, db: DbDep) -> dict[str, object]:
     k = _get_key(db, kid)
     if body.add_days:
-        base = lic.as_utc(k.expires_at) if k.expires_at else lic.now()
+        base = lic.as_utc(k.expires_at) if k.expires_at is not None else lic.now()
         base = max(base, lic.now())
         k.expires_at = base + timedelta(days=body.add_days)
     if body.add_analyses and k.max_analyses is not None:

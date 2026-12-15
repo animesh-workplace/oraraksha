@@ -37,7 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Lowered minimum install free-space requirement from 70 GB to 10 GB across all OSes and set rclone VFS CACHE_MAX to 10G since reference genomes are streamed read-only from RustFS.
 
 ## Notes
-- Commit 8e8be47: fix(ci): pass --repo to gh release in prepare-release job (files: .github/workflows/release-desktop.yml)
 - Commit be9965e: fix(desktop): set USER/LOGNAME in compose and use new logo on setup page (files: deploy/desktop/compose.yml,desktop/ui/index.html,desktop/ui/logo.png)
 - Commit c1df158: fix(desktop): cross-OS Open Folder, Linux shutdown/health parity, and WebKitGTK drag-and-drop (files: AGENTS.md,backend/app/config.py,desktop/src-tauri/build.rs,desktop/src-tauri/capabilities/default.json,desktop/src-tauri/gen/schemas/acl-manifests.json,desktop/src-tauri/gen/schem...
 - Commit e1b7461: refactor: NIBMG portal compliance, shared workflow core, cross-OS PlatformOps/RunnerBackend, and dev/prod profiles (files: .github/workflows/ci.yml,.github/workflows/desktop-build-reusable.yml,.github/workflows/release-desktop.yml,README.md,backend/app/api/projects.py,backend/app/...
@@ -47,6 +46,7 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit a6eb115: fix(docker): wire oraraksha-workflow-core via PYTHONPATH in api and wsl images (files: deploy/desktop/Dockerfile.wsl,deploy/desktop/oraraksha-start.sh,deploy/standalone/Dockerfile.api,desktop/src-tauri/Cargo.lock,desktop/src-tauri/src/platform/windows.rs)
 - Commit 669dc13: chore(desktop): lower minimum disk requirement to 10 GB and set rclone cache max to 10G (files: desktop/src-tauri/src/licensing.rs,desktop/src-tauri/src/main.rs,desktop/ui/index.html)
 - Commit cdc159e: fix(desktop): ignore empty ORARAKSHA_LICENSE_PUBKEY in local builds (files: desktop/src-tauri/src/licensing.rs)
+- Commit ee75b52: fix(desktop): isolate desktop Compose project/containers and add nginx sync script (files: deploy/desktop/compose.yml,desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/src/platform/macos.rs,desktop/src-tauri/src/platform/unix_common.rs,docker/nginx/host-nginx-snippet.conf...
 
 ## Key files
 - `frontend/app/pages/index.vue`
