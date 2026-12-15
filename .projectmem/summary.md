@@ -1,11 +1,12 @@
 # projectmem - oraraksha
 
-_Last updated: 2026-12-14_
+_Last updated: 2026-12-15_
 
 ## Project purpose
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
 
 ## Recent issues
+- [DONE] #0039 GHCR build-core failed: /app/workflow/.pixi/envs/default/bin/pip not found in pixi env; Dockerfile.wsl & oraraksha-start.sh also lacked packages/oraraksha-workflow-core on PYTHONPATH [deploy/standalone/Dockerfile.api:27] (fixed)
 - [DONE] #0038 CI rootfs-mount-smoke failed pulling quay.io/minio/minio:latest with 401 Unauthorized [tests/e2e/rclone_mount_smoke.sh:15] (fixed)
 - [DONE] #0037 CI backend job failed editable pip install with Multiple top-level packages discovered in a flat-layout: app, alembic; ruff/mypy also had lint/type errors [backend/pyproject.toml] (fixed)
 - [DONE] #0036 Open Folder did not open exact folder or select file on Windows (quoted /select, arg) and Linux (AppImage LD_LIBRARY_PATH + xdg-open folder-only) [desktop/src-tauri/src/main.rs:495] (fixed)
@@ -15,8 +16,7 @@ Replace this placeholder with a concise description of what this project does, w
 - [DONE] #0032 Desktop setup/installing screen still showed text OR badge instead of the new OraRaksha logo [desktop/ui/index.html:180] (fixed)
 - [DONE] #0031 Snakemake crashes with KeyError: getpwuid(): uid not found when Linux container runs as non-1000 host UID [deploy/desktop/compose.yml:33] (fixed)
 - [DONE] #0030 GitHub Actions prepare-release job fails with fatal: not a git repository when running gh release without actions/checkout [.github/workflows/release-desktop.yml:25] (fixed)
-- [DONE] #0029 Linux Docker api container fails alembic upgrade head with sqlite3.OperationalError when host UID != 1000 [deploy/desktop/compose.yml] (fixed)
-- ...and 29 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 30 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - Use multi-stage Dockerfile: lightweight Python 3.11 web image and micromamba worker image with ./resources mounted :ro and TMPDIR=/app/data/.tmp.
@@ -36,8 +36,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Added Compose full profile (redis/worker/web dev-only; default starts api-init/api/admin-ui for prod licensing), unified Windows http_health_ok parity, and sanitized/normalized release-desktop.yml (-dev tags -> local, other tags -> prod, always pre-release, no IPs in release notes).
 
 ## Notes
-- New feature: feat(frontend,desktop,ci): update branding logos, collaboration footer, fixed/resizable edge docks, 75vw sidebar, and ub [frontend/app/components/ResultStatsGrid.vue]
-- Fixed AppImage mount detection by reading /proc/mounts directly in licensing.rs instead of spawning mountpoint -q (LD_LIBRARY_PATH conflict), and paused macOS CI job in release-desktop.yml to focus on Windows + Linux
 - Commit a4f9988: fix(desktop,ci): parse /proc/mounts directly for Linux AppImage mount check and pause macOS build (files: .github/workflows/release-desktop.yml,desktop/src-tauri/src/licensing.rs)
 - Commit d02517c: fix(linux): run desktop api/worker containers with host UID:GID (files: deploy/desktop/compose.yml,desktop/src-tauri/src/main.rs)
 - Commit a66f2bb: fix(desktop): remove duplicate HOME key in compose and parallelize Linux/Windows builds (files: .github/workflows/release-desktop.yml,deploy/desktop/compose.yml)
@@ -46,6 +44,8 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit c1df158: fix(desktop): cross-OS Open Folder, Linux shutdown/health parity, and WebKitGTK drag-and-drop (files: AGENTS.md,backend/app/config.py,desktop/src-tauri/build.rs,desktop/src-tauri/capabilities/default.json,desktop/src-tauri/gen/schemas/acl-manifests.json,desktop/src-tauri/gen/schem...
 - Commit e1b7461: refactor: NIBMG portal compliance, shared workflow core, cross-OS PlatformOps/RunnerBackend, and dev/prod profiles (files: .github/workflows/ci.yml,.github/workflows/desktop-build-reusable.yml,.github/workflows/release-desktop.yml,README.md,backend/app/api/projects.py,backend/app/...
 - Commit 216a48c: fix(backend): add shared workflow-core src to pytest pythonpath (files: backend/pyproject.toml)
+- Commit 18441ea: fix(ci): resolve backend setuptools flat-layout/lint/mypy and switch smoke S3 to rustfs (files: backend/app/api/admin.py,backend/app/api/jobs.py,backend/app/api/projects.py,backend/app/api/viewer.py,backend/app/config.py,backend/app/db/models.py)
+- Commit a54053f: chore(desktop): bump version to 0.4.0 and regenerate OS icons (files: desktop/package.json,desktop/src-tauri/Cargo.toml,desktop/src-tauri/icons/128x128.png,desktop/src-tauri/icons/128x128@2x.png,desktop/src-tauri/icons/32x32.png,desktop/src-tauri/icons/64x64.png)
 
 ## Key files
 - `frontend/app/pages/index.vue`
@@ -54,8 +54,8 @@ Replace this placeholder with a concise description of what this project does, w
 - `.github/workflows/release-desktop.yml`
 - `deploy/desktop/compose.yml`
 - `deploy/standalone/compose.yml`
-- `desktop/package.json`
 - `desktop/src-tauri/Cargo.toml`
+- `desktop/package.json`
 - `desktop/src-tauri/Cargo.lock`
 - `desktop/ui/index.html`
 - `frontend/app/layouts/default.vue`
@@ -66,8 +66,8 @@ Replace this placeholder with a concise description of what this project does, w
 - `desktop/src-tauri/capabilities/default.json`
 - `main.rs`
 - `frontend/nuxt.config.ts`
+- `oraraksha-start.sh`
 - `frontend/app/pages/projects/[id]/index.vue`
-- `frontend/app/composables/useLicenseStatus.ts`
 
 ## Open questions
 - None logged yet.
