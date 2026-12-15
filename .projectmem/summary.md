@@ -6,6 +6,7 @@ _Last updated: 2026-12-15_
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
 
 ## Recent issues
+- [DONE] #0042 workflow/Snakefile: AmbiguousRuleException between annovar_annotate and annovar_annotate_germline because {prefix} matched '<sample>_germline' and '<sample>.germline' (fixed)
 - [DONE] #0041 deploy/desktop/compose.yml: missing top-level 'name:' caused Docker Compose project name to default to 'oraraksha' (from .../OraRaksha/compose.yml), so 'compose down --remove-orphans' killed oraraksha-standalone-* services started via pixi (fixed)
 - [DONE] #0040 desktop/src-tauri/src/licensing.rs: v0.4.0-dev.3 license check loops because empty ORARAKSHA_LICENSE_PUBKEY='' in CI shadows Env::Local public_key() lookup (fixed)
 - [DONE] #0039 GHCR build-core failed: /app/workflow/.pixi/envs/default/bin/pip not found in pixi env; Dockerfile.wsl & oraraksha-start.sh also lacked packages/oraraksha-workflow-core on PYTHONPATH [deploy/standalone/Dockerfile.api:27] (fixed)
@@ -15,8 +16,7 @@ Replace this placeholder with a concise description of what this project does, w
 - [DONE] #0035 OPEN (Linux): Startup only polls TCP connect on web_port (8003) instead of api/health (8004), and config.py allowed_origins lacks fallback port 18003, causing Verify/CORS failures until page refresh [desktop/src-tauri/src/main.rs:1343] (fixed)
 - [DONE] #0034 OPEN (Linux): RunEvent::Exit unmounts rclone without stopping Docker/Podman compose stack, leaving stale FUSE mounts and forcing 18003/18004 port fallback on relaunch [desktop/src-tauri/src/main.rs:1543] (fixed)
 - [DONE] #0033 OPEN (Linux): Drag and drop fails in WebKitGTK AppImage because tauri.conf.json sets dragDropEnabled=false for Windows WebView2 [desktop/src-tauri/tauri.linux.conf.json] (fixed)
-- [DONE] #0032 Desktop setup/installing screen still showed text OR badge instead of the new OraRaksha logo [desktop/ui/index.html:180] (fixed)
-- ...and 32 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 33 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - ...1 earlier decision not shown (`pjm search`, or `search_events(query)` via MCP)
@@ -37,8 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Lowered minimum install free-space requirement from 70 GB to 10 GB across all OSes and set rclone VFS CACHE_MAX to 10G since reference genomes are streamed read-only from RustFS.
 
 ## Notes
-- Commit c1df158: fix(desktop): cross-OS Open Folder, Linux shutdown/health parity, and WebKitGTK drag-and-drop (files: AGENTS.md,backend/app/config.py,desktop/src-tauri/build.rs,desktop/src-tauri/capabilities/default.json,desktop/src-tauri/gen/schemas/acl-manifests.json,desktop/src-tauri/gen/schem...
-- Commit e1b7461: refactor: NIBMG portal compliance, shared workflow core, cross-OS PlatformOps/RunnerBackend, and dev/prod profiles (files: .github/workflows/ci.yml,.github/workflows/desktop-build-reusable.yml,.github/workflows/release-desktop.yml,README.md,backend/app/api/projects.py,backend/app/...
 - Commit 216a48c: fix(backend): add shared workflow-core src to pytest pythonpath (files: backend/pyproject.toml)
 - Commit 18441ea: fix(ci): resolve backend setuptools flat-layout/lint/mypy and switch smoke S3 to rustfs (files: backend/app/api/admin.py,backend/app/api/jobs.py,backend/app/api/projects.py,backend/app/api/viewer.py,backend/app/config.py,backend/app/db/models.py)
 - Commit a54053f: chore(desktop): bump version to 0.4.0 and regenerate OS icons (files: desktop/package.json,desktop/src-tauri/Cargo.toml,desktop/src-tauri/icons/128x128.png,desktop/src-tauri/icons/128x128@2x.png,desktop/src-tauri/icons/32x32.png,desktop/src-tauri/icons/64x64.png)
@@ -47,28 +45,30 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit cdc159e: fix(desktop): ignore empty ORARAKSHA_LICENSE_PUBKEY in local builds (files: desktop/src-tauri/src/licensing.rs)
 - Commit ee75b52: fix(desktop): isolate desktop Compose project/containers and add nginx sync script (files: deploy/desktop/compose.yml,desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/src/platform/macos.rs,desktop/src-tauri/src/platform/unix_common.rs,docker/nginx/host-nginx-snippet.conf...
 - Commit d99e452: fix: audit remediation (WS auth, pixi core, WSL paths, run/upload hardening) and Linux pixi podman fallback (files: .env.example,README.md,backend/app/api/admin.py,backend/app/api/auth.py,backend/app/api/jobs.py,backend/app/api/projects.py)
+- Commit 15eceae: feat: parallel somatic+germline workflow, AVX PairHMM fix, unified PDF with logos, and desktop/UI polish (files: backend/app/services/runner.py,desktop/src-tauri/src/main.rs,desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/src/platform/mod.rs,desktop/src-tauri/tauri.conf....
+- New feature: feat: parallel somatic+germline workflow, AVX PairHMM fix, unified PDF with logos, and desktop/UI polish [backend/app/services/runner.py]
 
 ## Key files
-- `frontend/app/pages/index.vue`
 - `desktop/src-tauri/src/main.rs`
+- `frontend/app/pages/index.vue`
 - `desktop/src-tauri/tauri.conf.json`
 - `.github/workflows/release-desktop.yml`
 - `deploy/desktop/compose.yml`
 - `desktop/src-tauri/Cargo.lock`
 - `deploy/standalone/compose.yml`
+- `desktop/ui/index.html`
 - `desktop/package.json`
 - `desktop/src-tauri/Cargo.toml`
-- `desktop/ui/index.html`
 - `desktop/src-tauri/src/licensing.rs`
 - `deploy/desktop/oraraksha-start.sh`
 - `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
 - `deploy/standalone/compose.dev.yml`
 - `desktop/src-tauri/capabilities/default.json`
-- `main.rs`
 - `frontend/nuxt.config.ts`
-- `oraraksha-start.sh`
+- `main.rs`
 - `frontend/app/pages/projects/[id]/index.vue`
+- `oraraksha-start.sh`
 
 ## Open questions
 - None logged yet.

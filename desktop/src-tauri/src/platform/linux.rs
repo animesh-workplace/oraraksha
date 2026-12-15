@@ -128,7 +128,13 @@ impl PlatformOps for LinuxPlatform {
 
     fn open_file_location(&self, target: &Path, existing_dir: &Path) -> Result<(), String> {
         if target.exists() {
-            let file_uri = format!("file://{}", target.to_string_lossy());
+            let encoded = target
+                .to_string_lossy()
+                .replace('%', "%25")
+                .replace(' ', "%20")
+                .replace('#', "%23")
+                .replace('?', "%3F");
+            let file_uri = format!("file://{encoded}");
             let dbus_ok = Command::new("dbus-send")
                 .env_remove("LD_LIBRARY_PATH")
                 .env_remove("LD_PRELOAD")
