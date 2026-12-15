@@ -352,8 +352,8 @@
 
       if (mode === 'install') {
         headline.textContent = 'Step 0: Choose where OraRaksha should be installed';
-        pickerTitle.textContent = `Choose Install Location (≥ ${info.required_total_gb} GB local drive required)`;
-        pickerDesc.textContent = `Everything—WSL2 Linux runtime (ext4.vhdx), genomic references (~${info.required_resources_gb} GB), project data & temp files (+${info.required_headroom_gb} GB headroom)—will live inside this single folder. Zero files are written to C:\\Users unless you choose it.`;
+        pickerTitle.textContent = `Choose Install Location (≥ ${info.required_total_gb} GB free required)`;
+        pickerDesc.textContent = `Runtime, project data, and temporary files (${info.required_total_gb} GB minimum free space) will live inside this folder. Reference genomes are streamed read-only from the server.`;
         pickerInput.value = info.suggested_root;
         pickerConfirm.textContent = 'Confirm Location & Install';
       } else if (mode === 'repair') {

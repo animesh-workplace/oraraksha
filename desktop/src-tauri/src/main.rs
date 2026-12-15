@@ -20,9 +20,9 @@ mod platform;
 pub(crate) struct WslKeepAlive(Mutex<Option<Child>>);
 struct LogBuffer(Mutex<Vec<String>>);
 
-pub(crate) const REQUIRED_RESOURCES_GB: u64 = 55;
-pub(crate) const REQUIRED_HEADROOM_GB: u64 = 15;
-pub(crate) const REQUIRED_TOTAL_GB: u64 = REQUIRED_RESOURCES_GB + REQUIRED_HEADROOM_GB; // 70 GB
+pub(crate) const REQUIRED_RESOURCES_GB: u64 = 0;
+pub(crate) const REQUIRED_HEADROOM_GB: u64 = 10;
+pub(crate) const REQUIRED_TOTAL_GB: u64 = REQUIRED_RESOURCES_GB + REQUIRED_HEADROOM_GB; // 10 GB
 
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub(crate) struct DesktopConfig {
@@ -488,12 +488,10 @@ fn confirm_install_root(app: AppHandle, path: String, repair: Option<bool>) -> R
     let free_gb = ops.free_gb_for_path(&target);
     if free_gb < required_gb {
         return Err(format!(
-            "Not enough free space on '{}': {} GB free, but at least {} GB is required ({} GB references + {} GB VHDX/project headroom).",
+            "Not enough free space on '{}': {} GB free, but at least {} GB is required for the OraRaksha runtime and project workspace.",
             target.display(),
             free_gb,
-            required_gb,
-            REQUIRED_RESOURCES_GB,
-            REQUIRED_HEADROOM_GB
+            required_gb
         ));
     }
 
