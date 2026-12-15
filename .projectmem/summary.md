@@ -19,7 +19,7 @@ Replace this placeholder with a concise description of what this project does, w
 - ...and 30 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
-- Use multi-stage Dockerfile: lightweight Python 3.11 web image and micromamba worker image with ./resources mounted :ro and TMPDIR=/app/data/.tmp.
+- ...1 earlier decision not shown (`pjm search`, or `search_events(query)` via MCP)
 - OraRaksha v2 architecture: monorepo (workflow/ Pixi+Snakemake 8+, backend/ FastAPI+Celery+SQLAlchemy2+Alembic, frontend/ Nuxt4+Bun, desktop/ Tauri v2). Web runs Server A (Nuxt+FastAPI+Postgres+Redis+sshfs/rclone mount) + Server B (Celery worker on local NVMe over SSH/VPN). Desktop runs Linux...
 - UI design system: pastel elevated workflow/retention cards, pastel FilePond dropzones (0.8rem sans subtitle), studio charcoal-ink squircle buttons, Figma-dotted VisualLinker DAG with exact data-vl-port anchors and GitHub Actions spinners, My Analysis table hiding unstarted 'created' drafts, and...
 - Snakemake quick-win speedups: fastqc threads=1 for full parallel QC, bwa mem + samtools sort --write-index single-pass BAM sort+index with balanced threads, GATK HaplotypeCaller --native-pair-hmm-threads, and ANNOVAR table_annovar.pl -thread.
@@ -34,9 +34,9 @@ Replace this placeholder with a concise description of what this project does, w
 - Added Cross-OS Desktop Parity Checklist to AGENTS.md covering startup api/health readiness, RunEvent::Exit compose down before rclone unmount, relaunch port/UID idempotency, and WebView2 vs WebKitGTK drag-and-drop
 - Refactored repo on main branch: NIBMG root docker-compose.yml (api-init, ADMIN_PORT=8006) + docker-compose.podman.yml + docker/nginx/host-nginx-snippet.conf; env-driven ports in useApi.ts/config.py; oraraksha-workflow-core package with canonical RULE_TO_STAGE; Rust PlatformOps trait...
 - Added Compose full profile (redis/worker/web dev-only; default starts api-init/api/admin-ui for prod licensing), unified Windows http_health_ok parity, and sanitized/normalized release-desktop.yml (-dev tags -> local, other tags -> prod, always pre-release, no IPs in release notes).
+- Lowered minimum install free-space requirement from 70 GB to 10 GB across all OSes and set rclone VFS CACHE_MAX to 10G since reference genomes are streamed read-only from RustFS.
 
 ## Notes
-- Commit a4f9988: fix(desktop,ci): parse /proc/mounts directly for Linux AppImage mount check and pause macOS build (files: .github/workflows/release-desktop.yml,desktop/src-tauri/src/licensing.rs)
 - Commit d02517c: fix(linux): run desktop api/worker containers with host UID:GID (files: deploy/desktop/compose.yml,desktop/src-tauri/src/main.rs)
 - Commit a66f2bb: fix(desktop): remove duplicate HOME key in compose and parallelize Linux/Windows builds (files: .github/workflows/release-desktop.yml,deploy/desktop/compose.yml)
 - Commit 8e8be47: fix(ci): pass --repo to gh release in prepare-release job (files: .github/workflows/release-desktop.yml)
@@ -46,6 +46,7 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit 216a48c: fix(backend): add shared workflow-core src to pytest pythonpath (files: backend/pyproject.toml)
 - Commit 18441ea: fix(ci): resolve backend setuptools flat-layout/lint/mypy and switch smoke S3 to rustfs (files: backend/app/api/admin.py,backend/app/api/jobs.py,backend/app/api/projects.py,backend/app/api/viewer.py,backend/app/config.py,backend/app/db/models.py)
 - Commit a54053f: chore(desktop): bump version to 0.4.0 and regenerate OS icons (files: desktop/package.json,desktop/src-tauri/Cargo.toml,desktop/src-tauri/icons/128x128.png,desktop/src-tauri/icons/128x128@2x.png,desktop/src-tauri/icons/32x32.png,desktop/src-tauri/icons/64x64.png)
+- Commit a6eb115: fix(docker): wire oraraksha-workflow-core via PYTHONPATH in api and wsl images (files: deploy/desktop/Dockerfile.wsl,deploy/desktop/oraraksha-start.sh,deploy/standalone/Dockerfile.api,desktop/src-tauri/Cargo.lock,desktop/src-tauri/src/platform/windows.rs)
 
 ## Key files
 - `frontend/app/pages/index.vue`
@@ -53,16 +54,16 @@ Replace this placeholder with a concise description of what this project does, w
 - `desktop/src-tauri/tauri.conf.json`
 - `.github/workflows/release-desktop.yml`
 - `deploy/desktop/compose.yml`
+- `desktop/src-tauri/Cargo.lock`
 - `deploy/standalone/compose.yml`
 - `desktop/src-tauri/Cargo.toml`
 - `desktop/package.json`
-- `desktop/src-tauri/Cargo.lock`
 - `desktop/ui/index.html`
-- `frontend/app/layouts/default.vue`
 - `deploy/desktop/oraraksha-start.sh`
+- `deploy/desktop/Dockerfile.wsl`
+- `frontend/app/layouts/default.vue`
 - `desktop/src-tauri/src/licensing.rs`
 - `deploy/standalone/compose.dev.yml`
-- `deploy/desktop/Dockerfile.wsl`
 - `desktop/src-tauri/capabilities/default.json`
 - `main.rs`
 - `frontend/nuxt.config.ts`
