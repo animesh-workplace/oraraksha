@@ -1,9 +1,14 @@
 """OraRaksha Snakemake 8+ targeted sequencing pipeline."""
 import os
+import re
 
 configfile: os.path.join(workflow.basedir, "config", "default.yaml")
 
 include: "rules/common.smk"
+
+wildcard_constraints:
+    prefix="|".join(re.escape(p) for p in call_prefixes()) or r"[^/]+",
+
 include: "rules/qc_trim.smk"
 include: "rules/align.smk"
 include: "rules/call_somatic.smk"

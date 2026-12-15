@@ -801,12 +801,13 @@ function onEsc(e: KeyboardEvent) {
 
     <!-- File Browser Drawer (View 1) - Right-aligned slide-over -->
     <Teleport to="body">
+      <Transition name="drawer-slide" :duration="250">
       <div v-if="fileViewer.browserOpen && !fileViewer.viewerOpen" class="fixed inset-0 z-50" @click.self="closeBrowser">
         <!-- Backdrop -->
         <div class="absolute inset-0 bg-slate-950/30 backdrop-blur-sm" @click="closeBrowser" />
         <!-- Drawer Shell -->
         <div
-          class="absolute right-0 top-0 bottom-0 h-full overflow-hidden w-full max-w-[75vw] min-w-[680px] bg-white dark:bg-slate-950 shadow-2xl flex flex-col"
+          class="drawer-panel absolute right-0 top-0 bottom-0 h-full overflow-hidden w-full max-w-[75vw] min-w-[680px] bg-white dark:bg-slate-950 shadow-2xl flex flex-col"
           :class="{ 'w-full max-w-full min-w-0': fileViewer.viewerFullscreen }"
         >
           <!-- View 1: Node File Browser Header -->
@@ -912,16 +913,18 @@ function onEsc(e: KeyboardEvent) {
           </div>
         </div>
       </div>
+      </Transition>
     </Teleport>
 
     <!-- Full-Area File Viewer Drawer (View 2) - Replaces browser when file opened -->
     <Teleport to="body">
+      <Transition name="drawer-slide" :duration="250">
       <div v-if="fileViewer.viewerOpen" class="fixed inset-0 z-50" @click.self="closeAll">
         <!-- Backdrop -->
         <div class="absolute inset-0 bg-slate-950/30 backdrop-blur-sm" @click="closeAll" />
         <!-- Viewer Shell -->
         <div
-          class="absolute right-0 top-0 bottom-0 w-full max-w-[75vw] min-w-[680px] bg-white dark:bg-slate-950 shadow-2xl flex flex-col"
+          class="drawer-panel absolute right-0 top-0 bottom-0 w-full max-w-[75vw] min-w-[680px] bg-white dark:bg-slate-950 shadow-2xl flex flex-col"
           :class="{ 'w-full max-w-full min-w-0': fileViewer.viewerFullscreen }"
         >
           <!-- Sticky Top Bar -->
@@ -1097,6 +1100,7 @@ function onEsc(e: KeyboardEvent) {
           </div>
         </div>
       </div>
+      </Transition>
     </Teleport>
   </div>
 </template>

@@ -336,11 +336,22 @@ fn open_file_location(app: AppHandle, project_dir: Option<String>, rel_path: Str
 
     let mut target = data_root.clone();
     if let Some(pdir) = project_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        let trimmed = pdir.strip_prefix("/app/data/").unwrap_or(pdir);
-        let p = Path::new(trimmed);
-        if p.is_relative() {
-            for comp in trimmed.split(['/', '\\']).filter(|c| !c.is_empty() && *c != ".") {
-                target.push(comp);
+        let host_p = Path::new(pdir);
+        if host_p.is_absolute() && host_p.exists() {
+            target = host_p.to_path_buf();
+        } else {
+            let norm = pdir.replace('\\', "/");
+            let trimmed = norm
+                .strip_prefix("/app/data/")
+                .or_else(|| norm.find("/projects/").map(|idx| &norm[idx + 1..]))
+                .unwrap_or(&norm);
+            let p = Path::new(trimmed);
+            if p.is_relative() {
+                for comp in trimmed.split('/').filter(|c| !c.is_empty() && *c != ".") {
+                    target.push(comp);
+                }
+            } else {
+                target.push("projects");
             }
         }
     } else {

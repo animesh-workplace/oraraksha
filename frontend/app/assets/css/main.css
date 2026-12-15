@@ -177,3 +177,21 @@ code, pre, .font-mono {
 .btn-press-bounce:active {
   animation: btn-press 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* Slide-over right drawer transition (File Browser & File Viewer) */
+.drawer-slide-enter-active,
+.drawer-slide-leave-active {
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.drawer-slide-enter-active .drawer-panel,
+.drawer-slide-leave-active .drawer-panel {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.drawer-slide-enter-from,
+.drawer-slide-leave-to {
+  opacity: 0;
+}
+.drawer-slide-enter-from .drawer-panel,
+.drawer-slide-leave-to .drawer-panel {
+  transform: translateX(100%);
+}
