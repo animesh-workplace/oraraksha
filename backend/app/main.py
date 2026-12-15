@@ -1,6 +1,7 @@
 """OraRaksha v2 FastAPI application factory."""
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, FastAPI
@@ -8,9 +9,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import admin, auth, downloads, health, jobs, projects, standalone, system, uploads, viewer
 from app.api import license as license_api
+from app.api.uploads import cleanup_stale_uploads
 from app.config import ensure_runtime_dirs, settings
 from app.db.base import Base
-from app.db.session import engine
+from app.db.session import SessionLocal, engine
+from app.services.runner import reconcile_stale_runs
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -18,6 +23,12 @@ async def lifespan(_app: FastAPI):
     ensure_runtime_dirs()
     if settings.auto_create_tables:
         Base.metadata.create_all(bind=engine)
+    try:
+        reconcile_stale_runs()
+        with SessionLocal() as db:
+            cleanup_stale_uploads(db)
+    except Exception as exc:
+        logger.warning("Startup reconciliation skipped: %s", exc)
     yield
     engine.dispose()
 

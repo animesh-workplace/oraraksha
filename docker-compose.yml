@@ -93,6 +93,7 @@ services:
       TMPDIR: "/app/data/.tmp"
       THREADS: "${THREADS:-4}"
       JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
+      MIN_FREE_GB_TO_START: "${MIN_FREE_GB_TO_START:-5}"
       HTTP_PORT: "${HTTP_PORT:-${STANDALONE_PORT:-8003}}"
       STANDALONE_API_PORT: "${STANDALONE_API_PORT:-8004}"
     volumes:
@@ -139,6 +140,7 @@ services:
       TMPDIR: "/app/data/.tmp"
       THREADS: "${THREADS:-4}"
       JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
+      MIN_FREE_GB_TO_START: "${MIN_FREE_GB_TO_START:-5}"
     volumes:
       - "./data:/app/data"
       - "./resources:/app/resources:ro"

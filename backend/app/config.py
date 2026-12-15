@@ -82,8 +82,11 @@ class Settings(BaseSettings):
     # Pipeline tuning (conservative defaults so API/host stays responsive)
     threads: int = 4
     java_max_heap: str = "8g"
+    min_free_gb_to_start: int = 5
     upload_chunk_size: int = 25 * 1024 * 1024
     max_upload_bytes: int = 50 * 1024 * 1024 * 1024
+    upload_session_ttl_hours: int = 24
+    max_active_uploads_per_project: int = 16
 
     # CORS (primarily for Desktop remote mode or local dev)
     allowed_origins: list[str] = _default_allowed_origins()

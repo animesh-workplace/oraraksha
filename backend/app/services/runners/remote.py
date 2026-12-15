@@ -4,6 +4,8 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from app.services.runners.base import kill_posix_process_group
+
 
 class RemoteRunner:
     name = "remote"
@@ -24,3 +26,6 @@ class RemoteRunner:
 
     def to_container_path(self, host_path: str) -> str:
         return host_path
+
+    def stop_process(self, pid: int, project_dir: str) -> None:
+        kill_posix_process_group(pid, project_dir)

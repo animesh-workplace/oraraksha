@@ -13,15 +13,28 @@ use crate::{
     REQUIRED_RESOURCES_GB, REQUIRED_TOTAL_GB,
 };
 
-pub fn augmented_path(extra_bin: &Path) -> String {
+pub fn augmented_path(root: &Path) -> String {
+    let extra_bin = root.join("bin");
+    let pixi_podman_bin = root.join("podman-env/.pixi/envs/default/bin");
     let sys_path = env::var("PATH").unwrap_or_default();
-    let mut parts = vec![extra_bin.to_string_lossy().to_string()];
-    parts.push("/usr/local/bin".to_string());
-    parts.push("/opt/homebrew/bin".to_string());
+    let mut parts = vec![
+        extra_bin.to_string_lossy().to_string(),
+        pixi_podman_bin.to_string_lossy().to_string(),
+        "/usr/local/bin".to_string(),
+        "/opt/homebrew/bin".to_string(),
+    ];
     if !sys_path.is_empty() {
         parts.push(sys_path);
     }
     parts.join(":")
+}
+
+pub fn podman_socket_path() -> PathBuf {
+    env::var_os("XDG_RUNTIME_DIR")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .join("podman/podman.sock")
 }
 
 pub fn cmd_ok(bin: &str, args: &[&str], path_env: &str) -> bool {
@@ -49,7 +62,7 @@ pub fn detect_unix_runtime(path_env: &str) -> Option<&'static str> {
 
 pub fn stop_unix_containers(app: &AppHandle, os_tag: &str) {
     let Ok(root) = oraraksha_home(app) else { return };
-    let path_env = augmented_path(&root.join("bin"));
+    let path_env = augmented_path(&root);
     let Some(runtime) = detect_unix_runtime(&path_env) else { return };
     let Ok(res) = app.path().resource_dir() else { return };
     let compose_path = res.join("compose.yml");
@@ -59,15 +72,21 @@ pub fn stop_unix_containers(app: &AppHandle, os_tag: &str) {
     let data_dir = root.join("data");
     let res_dir = licensing::unix_mount_point();
     let host_home = dirs::home_dir().unwrap_or_else(|| root.clone());
-    let _ = Command::new(runtime)
-        .args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "down", "--remove-orphans"])
+    let mut cmd = Command::new(runtime);
+    cmd.args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "down", "--remove-orphans"])
         .env("PATH", &path_env)
         .env("ORARAKSHA_OS", os_tag)
         .env("ORARAKSHA_IMAGE_TAG", option_env!("ORARAKSHA_TAG").filter(|s| !s.is_empty()).unwrap_or("latest"))
         .env("ORARAKSHA_DATA_DIR", &data_dir)
         .env("ORARAKSHA_RESOURCES_DIR", &res_dir)
-        .env("HOST_HOME", &host_home)
-        .status();
+        .env("HOST_HOME", &host_home);
+    if runtime == "podman" && env::var_os("DOCKER_HOST").is_none() {
+        let sock = podman_socket_path();
+        if sock.exists() {
+            cmd.env("DOCKER_HOST", format!("unix://{}", sock.display()));
+        }
+    }
+    let _ = cmd.status();
 }
 
 pub fn resolve_rclone_bin(app: &AppHandle, path_env: &str) -> String {
@@ -130,13 +149,15 @@ pub fn backup_database(app: &AppHandle, root: &Path, dest: &Path) -> Result<Stri
     Ok(dest.to_string_lossy().to_string())
 }
 
-pub fn bootstrap_containers<FStartPodman, FIds>(
+pub fn bootstrap_containers<FInstall, FStartPodman, FIds>(
     app: &AppHandle,
     is_linux: bool,
+    install_runtime_fn: FInstall,
     start_podman_fn: FStartPodman,
     uid_gid_fn: FIds,
 ) -> Result<String, String>
 where
+    FInstall: FnOnce(&AppHandle, &Path, &str) -> Result<(), String>,
     FStartPodman: FnOnce(&AppHandle, &str),
     FIds: FnOnce(&str, &Path) -> (String, String),
 {
@@ -153,16 +174,25 @@ where
     if let Err(e) = licensing::write_backend_lease(&root, &lic.stored) {
         emit_log(app, format!("Warning: could not persist backend lease: {e}"));
     }
-    let bin_dir = root.join("bin");
     let data_dir = root.join("data");
     let host_home = dirs::home_dir().ok_or("Missing home dir")?;
-    let path_env = augmented_path(&bin_dir);
+    let path_env = augmented_path(&root);
 
     emit_step(app, 1, "active", "Checking for Docker or Podman...");
-    let Some(runtime) = detect_unix_runtime(&path_env) else {
-        let msg = "Docker or Podman not found. Install Docker or Podman and click Retry.".to_string();
-        emit_step(app, 1, "error", &msg);
-        return Err(msg);
+    let runtime = match detect_unix_runtime(&path_env) {
+        Some(rt) => rt,
+        None => {
+            if let Err(e) = install_runtime_fn(app, &root, &path_env) {
+                emit_step(app, 1, "error", &e);
+                return Err(e);
+            }
+            let Some(rt) = detect_unix_runtime(&path_env) else {
+                let msg = "Docker or Podman not found. Install Docker or Podman and click Retry.".to_string();
+                emit_step(app, 1, "error", &msg);
+                return Err(msg);
+            };
+            rt
+        }
     };
     let os_tag = if is_linux { "linux" } else { "macos" };
     stop_unix_containers(app, os_tag);
@@ -241,6 +271,12 @@ where
         .env("HOST_HOME_TARGET", host_home.to_string_lossy().to_string())
         .env("ORARAKSHA_DATA_DIR", &data_dir)
         .env("ORARAKSHA_RESOURCES_DIR", &res_dir);
+    if runtime == "podman" && env::var_os("DOCKER_HOST").is_none() {
+        let sock = podman_socket_path();
+        if sock.exists() {
+            up.env("DOCKER_HOST", format!("unix://{}", sock.display()));
+        }
+    }
 
     if let Err(e) = run_streaming(app, up) {
         emit_step(app, 4, "error", &e);

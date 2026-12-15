@@ -102,7 +102,7 @@ def get_project(pid: int, principal: CurrentUserDep, db: DbDep) -> ProjectDetail
     proj = get_owned_project(db, principal, pid)
     owner = db.get(User, proj.user_id)
     st, msg = samplesheet_status(proj.analysis_mode, proj.directory)
-    files = [ProjectFileItem(**item) for item in list_project_files(proj.directory)]
+    files = [ProjectFileItem.model_validate(item) for item in list_project_files(proj.directory)]
     return ProjectDetail(
         project=ProjectSummary.model_validate(proj),
         owner_username=owner.username if owner else principal.username,

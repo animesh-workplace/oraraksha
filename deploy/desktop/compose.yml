@@ -54,6 +54,7 @@ services:
       TMPDIR: "/app/data/.tmp"
       THREADS: "${THREADS:-4}"
       JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
+      MIN_FREE_GB_TO_START: "${MIN_FREE_GB_TO_START:-5}"
     volumes:
       - "${ORARAKSHA_DATA_DIR}:/app/data"
       - "${ORARAKSHA_RESOURCES_DIR}:/app/resources:ro"
@@ -102,6 +103,7 @@ services:
       TMPDIR: "/app/data/.tmp"
       THREADS: "${THREADS:-4}"
       JAVA_MAX_HEAP: "${JAVA_MAX_HEAP:-8g}"
+      MIN_FREE_GB_TO_START: "${MIN_FREE_GB_TO_START:-5}"
     volumes:
       - "${ORARAKSHA_DATA_DIR}:/app/data"
       - "${ORARAKSHA_RESOURCES_DIR}:/app/resources:ro"

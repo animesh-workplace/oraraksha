@@ -37,12 +37,12 @@ def _key_cmd(args: argparse.Namespace) -> None:
             for k in db.execute(select(AccessKey)).scalars():
                 print(k.id, k.status, k.label, k.expires_at, f"{k.used_analyses}/{k.max_analyses}")
         elif args.kcmd == "revoke":
-            k = db.get(AccessKey, args.id)
-            if k is None:
+            revoked_key = db.get(AccessKey, args.id)
+            if revoked_key is None:
                 raise SystemExit("Key not found")
-            k.status = "revoked"
+            revoked_key.status = "revoked"
             db.commit()
-            print("revoked", k.id)
+            print("revoked", revoked_key.id)
 
 
 def main() -> None:

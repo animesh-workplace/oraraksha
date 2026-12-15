@@ -36,6 +36,8 @@ const busyAction = ref(false)
 const wsConnected = ref(false)
 let ws: WebSocket | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+let watchdogTimer: ReturnType<typeof setInterval> | null = null
+let lastFrameAt = 0
 let destroyed = false
 
 const selectedNode = computed(() =>
@@ -249,8 +251,10 @@ function connectStream() {
 
   socket.onopen = () => {
     wsConnected.value = true
+    lastFrameAt = Date.now()
   }
   socket.onmessage = (ev: MessageEvent) => {
+    lastFrameAt = Date.now()
     try {
       const msg = JSON.parse(ev.data) as any
       if (msg.type === 'heartbeat') return
@@ -294,6 +298,13 @@ function connectStream() {
 onMounted(async () => {
   await Promise.all([refreshState(), loadLogs()])
   connectStream()
+  watchdogTimer = setInterval(() => {
+    const st = project.value?.status
+    const active = st === 'queued' || st === 'running' || st === 'stopping'
+    if (ws && wsConnected.value && active && lastFrameAt > 0 && Date.now() - lastFrameAt > 45_000) {
+      ws.close()
+    }
+  }, 15_000)
 })
 
 onBeforeUnmount(() => {
@@ -304,6 +315,7 @@ onBeforeUnmount(() => {
     window.removeEventListener('pointerup', onLogsResizeUp)
   }
   if (reconnectTimer) clearTimeout(reconnectTimer)
+  if (watchdogTimer) clearInterval(watchdogTimer)
   if (ws) {
     ws.onclose = null
     ws.close()
