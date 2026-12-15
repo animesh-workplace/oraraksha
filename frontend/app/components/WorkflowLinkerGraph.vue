@@ -145,22 +145,22 @@ function cardSurfaceClass(node: DagNode): string {
   const isSel = props.selectedId === node.id
   if (node.status === 'running') {
     return isSel
-      ? 'border-amber-400 ring-4 ring-amber-400/25 bg-amber-50/70 dark:bg-amber-950/30 shadow-md'
-      : 'border-amber-300 dark:border-amber-500/80 ring-4 ring-amber-300/20 bg-amber-50/45 dark:bg-amber-950/20 shadow-sm'
+      ? 'border-amber-400 ring-4 ring-amber-400/25 bg-white dark:bg-slate-900 shadow-md'
+      : 'border-amber-300 dark:border-amber-500/80 ring-4 ring-amber-300/20 bg-white dark:bg-slate-900 shadow-sm'
   }
   if (node.status === 'failed') {
     return isSel
-      ? 'border-rose-400 ring-4 ring-rose-400/25 bg-rose-50/70 dark:bg-rose-950/30 shadow-md'
-      : 'border-rose-300 dark:border-rose-500/80 ring-2 ring-rose-400/15 bg-rose-50/40 dark:bg-rose-950/20'
+      ? 'border-rose-400 ring-4 ring-rose-400/25 bg-white dark:bg-slate-900 shadow-md'
+      : 'border-rose-300 dark:border-rose-500/80 ring-2 ring-rose-400/15 bg-white dark:bg-slate-900'
   }
   if (node.status === 'completed') {
     return isSel
-      ? 'border-indigo-500 ring-4 ring-indigo-500/20 bg-emerald-50/45 dark:bg-emerald-950/25 shadow-md'
+      ? 'border-indigo-500 ring-4 ring-indigo-500/20 bg-white dark:bg-slate-900 shadow-md'
       : 'border-emerald-200 dark:border-emerald-800/80 ring-2 ring-emerald-300/20 bg-white dark:bg-slate-900'
   }
   return isSel
     ? 'border-indigo-500 ring-4 ring-indigo-500/20 bg-white dark:bg-slate-900 shadow-md'
-    : 'border-slate-200/90 dark:border-slate-700/90 ring-2 ring-indigo-100/70 dark:ring-slate-800/60 bg-white/95 dark:bg-slate-900/95'
+    : 'border-slate-200 dark:border-slate-700 ring-2 ring-indigo-100/70 dark:ring-slate-800/60 bg-white dark:bg-slate-900'
 }
 
 function statusPillClass(status?: string): string {

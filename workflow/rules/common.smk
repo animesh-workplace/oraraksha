@@ -43,7 +43,10 @@ def _resolve_bed():
         if os.path.exists(cand):
             return cand
     beds = sorted(glob.glob(os.path.join(PROJECT_DIR, "*.bed")))
-    return beds[0] if beds else ""
+    if beds:
+        return beds[0]
+    default_bed = os.path.join(RESOURCES_DIR, "target.bed")
+    return default_bed if os.path.exists(default_bed) else ""
 
 
 BED_FILE = _resolve_bed()
@@ -102,5 +105,7 @@ def target_outputs():
         out.append(os.path.join(PROJECT_DIR, "mapinsights", f"{sid}_mapinsights_qc.done"))
     for prefix in call_prefixes():
         out.append(os.path.join(PROJECT_DIR, "annovar", f"{prefix}_annotated.hg38_exonic_splicing_rare.csv"))
+        if ANALYSIS_MODE in ("somatic_paired", "somatic_tumoronly"):
+            out.append(os.path.join(PROJECT_DIR, "annovar", f"{prefix}_germline_annotated.hg38_exonic_splicing_rare.csv"))
         out.append(os.path.join(PROJECT_DIR, "reports", f"{prefix}_report.pdf"))
     return out

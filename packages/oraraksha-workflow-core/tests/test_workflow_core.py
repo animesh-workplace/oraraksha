@@ -156,3 +156,37 @@ def test_mane_and_pdf_generation(tmp_path: Path) -> None:
     )
     assert ok is True
     assert pdf_out.exists() and pdf_out.read_bytes().startswith(b"%PDF")
+
+    # Unified Somatic + Germline PDF
+    unified_pdf = tmp_path / "S1_unified_report.pdf"
+    ok2 = generate_report_from_files(
+        final_csv=str(fin_csv),
+        germline_csv=str(fin_csv),
+        pdf_out=str(unified_pdf),
+        prefix="S1",
+        query_sample="S1",
+        analysis_mode="somatic_tumoronly",
+        project_name="Somatic+Germline Verification",
+        tumor_bam="",
+        patients_tsv=str(patients_tsv),
+        mane_file=str(mane_gz),
+    )
+    assert ok2 is True
+    assert unified_pdf.exists() and unified_pdf.read_bytes().startswith(b"%PDF")
+
+
+def test_filter_drops_synonymous_for_germline(tmp_path: Path) -> None:
+    in_csv = tmp_path / "in.csv"
+    sub_csv = tmp_path / "sub.csv"
+    fin_csv = tmp_path / "fin.csv"
+    fields = ["Gene.refGene", "Func.refGene", "ExonicFunc.refGene", "1000g2015aug_all", "VAF"]
+    with open(in_csv, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields)
+        w.writeheader()
+        w.writerow({"Gene.refGene": "BRCA2", "Func.refGene": "exonic", "ExonicFunc.refGene": "synonymous SNV", "1000g2015aug_all": ".", "VAF": "0.50"})
+        w.writerow({"Gene.refGene": "TP53", "Func.refGene": "exonic", "ExonicFunc.refGene": "nonsynonymous SNV", "1000g2015aug_all": ".", "VAF": "0.45"})
+    kept = filter_annotated_csv(str(in_csv), str(sub_csv), str(fin_csv), paired=False, drop_synonymous=True)
+    assert kept == 1
+    with open(fin_csv, newline="", encoding="utf-8") as fh:
+        out_rows = list(csv.DictReader(fh))
+    assert out_rows[0]["Gene.refGene"] == "TP53"

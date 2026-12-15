@@ -140,8 +140,9 @@ def prepare_project_dir(project_dir: str, mode: str) -> tuple[Path, Path, Path]:
 def build_sandboxed_env() -> dict[str, str]:
     """Build subprocess environment with writable HOME/XDG/MPL dirs for read-only containers."""
     env = os.environ.copy()
-    env.setdefault("JAVA_TOOL_OPTIONS", f"-Xmx{settings.java_max_heap}")
     cache_root = env.get("TMPDIR") or "/tmp"
+    os.makedirs(cache_root, exist_ok=True)
+    env.setdefault("JAVA_TOOL_OPTIONS", f"-Xmx{settings.java_max_heap} -Djava.io.tmpdir={cache_root}")
     home_dir = env.get("HOME", "")
     if not home_dir or not os.access(home_dir, os.W_OK):
         fallback_home = os.path.join(cache_root, "oraraksha-home")

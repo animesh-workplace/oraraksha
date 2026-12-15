@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::{emit_log, emit_step, licensing, run_streaming, DriveInfo};
 
@@ -134,6 +134,8 @@ impl PlatformOps for LinuxPlatform {
                 .env_remove("LD_PRELOAD")
                 .args([
                     "--session",
+                    "--print-reply",
+                    "--reply-timeout=1500",
                     "--dest=org.freedesktop.FileManager1",
                     "--type=method_call",
                     "/org/freedesktop/FileManager1",
@@ -141,10 +143,38 @@ impl PlatformOps for LinuxPlatform {
                     &format!("array:string:{file_uri}"),
                     "string:",
                 ])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
                 .status()
                 .map(|s| s.success())
                 .unwrap_or(false);
             if dbus_ok {
+                return Ok(());
+            }
+        }
+        let open_arg = if target.exists() { target } else { existing_dir };
+        for (fm, select_flag) in [
+            ("thunar", None),
+            ("nautilus", Some("--select")),
+            ("dolphin", Some("--select")),
+            ("nemo", None),
+            ("pcmanfm", None),
+        ] {
+            let mut cmd = Command::new(fm);
+            cmd.env_remove("LD_LIBRARY_PATH")
+                .env_remove("LD_PRELOAD")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            if let Some(flag) = select_flag {
+                if target.exists() {
+                    cmd.args([flag, &target.to_string_lossy()]);
+                } else {
+                    cmd.arg(existing_dir);
+                }
+            } else {
+                cmd.arg(if fm == "thunar" { open_arg } else { existing_dir });
+            }
+            if cmd.spawn().is_ok() {
                 return Ok(());
             }
         }
@@ -191,6 +221,21 @@ impl PlatformOps for LinuxPlatform {
 
     fn status_flags(&self) -> (bool, bool) {
         (false, false)
+    }
+
+    fn on_setup(&self, app: &AppHandle) {
+        if let (Some(w), Some(icon)) = (app.get_webview_window("main"), app.default_window_icon()) {
+            let _ = w.set_icon(icon.clone());
+        }
+        if let Some(data_dir) = dirs::data_local_dir() {
+            let icon_dir = data_dir.join("icons/hicolor/256x256/apps");
+            let icon_dst = icon_dir.join("oraraksha-desktop.png");
+            if !icon_dst.exists() {
+                if fs::create_dir_all(&icon_dir).is_ok() {
+                    let _ = fs::write(&icon_dst, include_bytes!("../../icons/128x128@2x.png"));
+                }
+            }
+        }
     }
 
     fn on_exit(&self, app: &AppHandle) {

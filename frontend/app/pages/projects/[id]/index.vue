@@ -77,31 +77,59 @@ function onNodeSelect(id: string) {
 const allFilesMenuOpen = ref(false)
 const logsDrawerOpen = ref(false)
 const logsPopupHeight = ref(420)
-let resizingLogs = false
-let resizeStartY = 0
-let resizeStartHeight = 420
+const logsPopupWidth = ref(540)
+const filesPopupHeight = ref(480)
+const filesPopupWidth = ref(340)
 
-function onLogsResizeDown(ev: PointerEvent) {
+let activeResize: {
+  target: 'logs' | 'files'
+  axis: 'h' | 'w' | 'both'
+  startX: number
+  startY: number
+  startW: number
+  startH: number
+} | null = null
+
+function startPopupResize(target: 'logs' | 'files', axis: 'h' | 'w' | 'both', ev: PointerEvent) {
   if (!import.meta.client || ev.button !== 0) return
   ev.preventDefault()
-  resizingLogs = true
-  resizeStartY = ev.clientY
-  resizeStartHeight = logsPopupHeight.value
-  window.addEventListener('pointermove', onLogsResizeMove)
-  window.addEventListener('pointerup', onLogsResizeUp)
+  activeResize = {
+    target,
+    axis,
+    startX: ev.clientX,
+    startY: ev.clientY,
+    startW: target === 'logs' ? logsPopupWidth.value : filesPopupWidth.value,
+    startH: target === 'logs' ? logsPopupHeight.value : filesPopupHeight.value,
+  }
+  window.addEventListener('pointermove', onPopupResizeMove)
+  window.addEventListener('pointerup', onPopupResizeUp)
 }
 
-function onLogsResizeMove(ev: PointerEvent) {
-  if (!resizingLogs) return
+function onPopupResizeMove(ev: PointerEvent) {
+  if (!activeResize) return
   const maxH = Math.max(300, Math.round(window.innerHeight * 0.85))
-  logsPopupHeight.value = Math.max(220, Math.min(maxH, resizeStartHeight + (ev.clientY - resizeStartY)))
+  const maxW = Math.max(320, Math.round(window.innerWidth * 0.85))
+  const dy = ev.clientY - activeResize.startY
+  const dx = ev.clientX - activeResize.startX
+  if (activeResize.axis === 'h' || activeResize.axis === 'both') {
+    const nextH = Math.max(220, Math.min(maxH, activeResize.startH + dy))
+    if (activeResize.target === 'logs') logsPopupHeight.value = nextH
+    else filesPopupHeight.value = nextH
+  }
+  if (activeResize.axis === 'w' || activeResize.axis === 'both') {
+    const deltaW = activeResize.target === 'logs' ? dx : -dx
+    const minW = activeResize.target === 'logs' ? 320 : 260
+    const nextW = Math.max(minW, Math.min(maxW, activeResize.startW + deltaW))
+    if (activeResize.target === 'logs') logsPopupWidth.value = nextW
+    else filesPopupWidth.value = nextW
+  }
 }
 
-function onLogsResizeUp() {
-  if (!resizingLogs) return
-  resizingLogs = false
-  window.removeEventListener('pointermove', onLogsResizeMove)
-  window.removeEventListener('pointerup', onLogsResizeUp)
+function onPopupResizeUp() {
+  if (!activeResize) return
+  activeResize = null
+  window.removeEventListener('pointermove', onPopupResizeMove)
+  window.removeEventListener('pointerup', onPopupResizeUp)
 }
 const allDagFileGroups = computed(() =>
   (wfState.value?.nodes || [])
@@ -311,8 +339,8 @@ onBeforeUnmount(() => {
   destroyed = true
   if (import.meta.client) {
     document.body.style.overflow = ''
-    window.removeEventListener('pointermove', onLogsResizeMove)
-    window.removeEventListener('pointerup', onLogsResizeUp)
+    window.removeEventListener('pointermove', onPopupResizeMove)
+    window.removeEventListener('pointerup', onPopupResizeUp)
   }
   if (reconnectTimer) clearTimeout(reconnectTimer)
   if (watchdogTimer) clearInterval(watchdogTimer)
@@ -619,12 +647,18 @@ function onEsc(e: KeyboardEvent) {
             </span>
           </button>
 
-          <!-- Snakemake Real-Time Logs Popup Box (resizable height) -->
+          <!-- Snakemake Real-Time Logs Popup Box (resizable width & height) -->
           <div
             v-if="logsDrawerOpen"
-            class="relative z-40 ml-2 w-[540px] max-w-[85vw] max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
-            :style="{ height: `${logsPopupHeight}px` }"
+            class="relative z-40 ml-2 max-w-[85vw] max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
+            :style="{ width: `${logsPopupWidth}px`, height: `${logsPopupHeight}px` }"
           >
+            <!-- Right edge width resize handle -->
+            <div
+              class="absolute top-0 right-0 bottom-3 w-2 cursor-ew-resize z-20 hover:bg-indigo-500/20 transition-colors"
+              title="Drag to resize log width"
+              @pointerdown="startPopupResize('logs', 'w', $event)"
+            />
             <div class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
               <div class="flex items-center gap-2">
                 <UIcon name="i-lucide-terminal" class="h-4 w-4 text-emerald-500 shrink-0" />
@@ -648,24 +682,38 @@ function onEsc(e: KeyboardEvent) {
               </div>
             </div>
 
-            <!-- Bottom resize handle -->
-            <div
-              class="shrink-0 h-3 bg-slate-900 border-t border-slate-800 flex items-center justify-center cursor-ns-resize select-none hover:bg-slate-800 transition-colors"
-              title="Drag to resize log height"
-              @pointerdown="onLogsResizeDown"
-            >
-              <span class="w-10 h-1 rounded-full bg-slate-600" />
+            <!-- Bottom height & bottom-right corner resize handles -->
+            <div class="relative shrink-0 h-3 bg-slate-900 border-t border-slate-800 flex items-center justify-center select-none">
+              <div
+                class="flex-1 h-full flex items-center justify-center cursor-ns-resize hover:bg-slate-800 transition-colors"
+                title="Drag to resize log height"
+                @pointerdown="startPopupResize('logs', 'h', $event)"
+              >
+                <span class="w-10 h-1 rounded-full bg-slate-600" />
+              </div>
+              <div
+                class="w-4 h-full cursor-nwse-resize hover:bg-indigo-500/40 transition-colors"
+                title="Drag to resize width & height"
+                @pointerdown="startPopupResize('logs', 'both', $event)"
+              />
             </div>
           </div>
         </div>
 
         <!-- Right Edge: All Files -->
         <div class="fixed right-0 top-1/2 -translate-y-1/2 z-40 flex items-center">
-          <!-- Files Popup Menu (grouped by DAG element) -->
+          <!-- Files Popup Menu (grouped by DAG element, resizable width & height) -->
           <div
             v-if="allFilesMenuOpen"
-            class="relative z-40 mr-2 w-[340px] max-w-[85vw] max-h-[70vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
+            class="relative z-40 mr-2 max-w-[85vw] max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-2xl overflow-hidden"
+            :style="{ width: `${filesPopupWidth}px`, height: `${filesPopupHeight}px` }"
           >
+            <!-- Left edge width resize handle -->
+            <div
+              class="absolute top-0 left-0 bottom-3 w-2 cursor-ew-resize z-20 hover:bg-indigo-500/20 transition-colors"
+              title="Drag to resize files width"
+              @pointerdown="startPopupResize('files', 'w', $event)"
+            />
             <div class="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
               <div class="flex items-center gap-2 min-w-0">
                 <UIcon name="i-lucide-files" class="h-4 w-4 text-indigo-500 shrink-0" />
@@ -715,6 +763,22 @@ function onEsc(e: KeyboardEvent) {
                     <UIcon name="i-lucide-chevron-right" class="h-3.5 w-3.5 text-slate-400 shrink-0" />
                   </button>
                 </div>
+              </div>
+            </div>
+
+            <!-- Bottom height & bottom-left corner resize handles -->
+            <div class="relative shrink-0 h-3 bg-slate-100 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-center select-none">
+              <div
+                class="w-4 h-full cursor-nesw-resize hover:bg-indigo-500/30 transition-colors"
+                title="Drag to resize width & height"
+                @pointerdown="startPopupResize('files', 'both', $event)"
+              />
+              <div
+                class="flex-1 h-full flex items-center justify-center cursor-ns-resize hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
+                title="Drag to resize files height"
+                @pointerdown="startPopupResize('files', 'h', $event)"
+              >
+                <span class="w-10 h-1 rounded-full bg-slate-400 dark:bg-slate-600" />
               </div>
             </div>
           </div>

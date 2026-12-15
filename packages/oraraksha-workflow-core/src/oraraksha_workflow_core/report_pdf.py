@@ -9,6 +9,7 @@ import re
 import shlex
 import subprocess
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from .mane_lookup import load_mane, pick_transcript, row_genes, transcripts_for, variant_type_words
@@ -132,6 +133,24 @@ def lookup_patient(patients: dict[str, str], bam_id: str) -> tuple[str | None, s
     return None, None
 
 
+def _make_logo_flowable(filename: str, max_w: float, max_h: float) -> Any | None:
+    """Return an aspect-ratio-preserving ReportLab Image from package assets if present."""
+    from reportlab.lib.utils import ImageReader
+    from reportlab.platypus import Image
+
+    asset = Path(__file__).resolve().parent / "assets" / filename
+    if not asset.is_file():
+        return None
+    try:
+        iw, ih = ImageReader(str(asset)).getSize()
+        if iw <= 0 or ih <= 0:
+            return None
+        scale = min(max_w / float(iw), max_h / float(ih))
+        return Image(str(asset), width=iw * scale, height=ih * scale)
+    except Exception:
+        return None
+
+
 def build_patient_pdf(pdf_path: str, ctx: dict[str, Any]) -> None:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
@@ -183,13 +202,39 @@ def build_patient_pdf(pdf_path: str, ctx: dict[str, Any]) -> None:
     def esc(x: Any) -> str:
         return str(x).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-    story: list[Any] = [
-        Paragraph("OraRaksha", H),
-        Paragraph("Targeted sequencing - patient variant report", SUB),
-        Spacer(1, 8),
-    ]
+    ora_logo = _make_logo_flowable("logo.png", 14 * mm, 14 * mm)
+    nibmg_logo = _make_logo_flowable("logo-nibmg.png", 26 * mm, 12 * mm)
+    premas_logo = _make_logo_flowable("logo-premas.png", 26 * mm, 12 * mm)
 
-    positive = bool(ctx["driver_hits"])
+    title_stack = [Paragraph("OraRaksha", H), Paragraph("Targeted sequencing - patient variant report", SUB)]
+    left_cells: list[Any] = []
+    left_widths: list[float] = []
+    if ora_logo is not None:
+        left_cells.append(ora_logo)
+        left_widths.append(16 * mm)
+    left_cells.append(title_stack)
+    left_widths.append(104 * mm if ora_logo is not None else 120 * mm)
+
+    partner_cells: list[Any] = []
+    partner_widths: list[float] = []
+    if nibmg_logo is not None:
+        partner_cells.append(nibmg_logo)
+        partner_widths.append(28 * mm)
+    if premas_logo is not None:
+        partner_cells.append(premas_logo)
+        partner_widths.append(28 * mm)
+
+    if partner_cells:
+        partner_tbl = Table([partner_cells], colWidths=partner_widths)
+        partner_tbl.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (0, 0), (-1, -1), "RIGHT"), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+        hdr_tbl = Table([left_cells + [partner_tbl]], colWidths=left_widths + [sum(partner_widths) + 4 * mm])
+    else:
+        hdr_tbl = Table([left_cells], colWidths=left_widths)
+    hdr_tbl.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+
+    story: list[Any] = [hdr_tbl, Spacer(1, 6)]
+
+    positive = bool(ctx["driver_hits"] or ctx.get("germline_driver_hits"))
     res_para = Paragraph(
         f'<font color="{"#b3261e" if positive else "#1b7f3b"}"><b>{"POSITIVE" if positive else "NEGATIVE"}</b></font>',
         N,
@@ -276,8 +321,57 @@ def build_patient_pdf(pdf_path: str, ctx: dict[str, Any]) -> None:
         story.append(Paragraph("No rare exonic or splice-site variants were reported.", N))
 
     story.append(Spacer(1, 10))
-    if positive:
-        parts = [f"{gene} ({'; '.join((c or p or 'variant') for _, c, p in vars_)})" for gene, vars_ in ctx["driver_hits"].items()]
+    if ctx.get("has_germline_section"):
+        g_hits = ctx.get("germline_driver_hits") or {}
+        g_vars = ctx.get("germline_variants") or []
+        g_panel = ctx.get("germline_panel") or GERMLINE_PANEL
+        g_src = ctx.get("germline_source_label") or ctx["sample_id"]
+        story.append(Paragraph(f"Germline findings (sample: {esc(g_src)})", H2))
+        story.append(Paragraph("Parallel germline HaplotypeCaller analysis (rare exonic and splice-site variants; synonymous SNVs excluded).", S))
+        story.append(Spacer(1, 4))
+        if g_hits:
+            g_drows = [[Paragraph(h, SB) for h in ("Gene", "Variant found", "Primary class", "Key biological pathway", "Functional impact")]]
+            for gene, vars_ in g_hits.items():
+                cls, path, imp = g_panel[gene]
+                vtxt = "<br/>".join(esc(f"#{n}: {c or '-'} / {p or '-'}") for n, c, p in vars_)
+                g_drows.append([Paragraph(f"<b>{esc(gene)}</b>", S), Paragraph(vtxt, S), Paragraph(esc(cls), S), Paragraph(esc(path), S), Paragraph(esc(imp), S)])
+            gdt = LongTable(g_drows, colWidths=[18 * mm, 45 * mm, 28 * mm, 42 * mm, 47 * mm], repeatRows=1)
+            gdt.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), red), ("GRID", (0, 0), (-1, -1), 0.4, grey), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, lightred])]))
+            story.extend([gdt, Spacer(1, 6)])
+        else:
+            story.append(Paragraph("No variant was detected in the germline predisposition genes assessed.", N))
+            story.append(Spacer(1, 4))
+
+        story.append(Paragraph(f"Germline variants reported ({len(g_vars)})", NB))
+        story.append(Spacer(1, 3))
+        if g_vars:
+            ghdr = [Paragraph(h, SB) for h in ("#", "Gene", "Transcript (MANE)", "Coding change", "Protein change", "Variant type", "VAF", "Depth")]
+            grows = [ghdr]
+            gshade = []
+            for i, v in enumerate(g_vars, start=1):
+                gene_txt = esc(v["gene"]) + ('<br/><font color="#b3261e"><b>GERMLINE DRIVER</b></font>' if v["driver"] else "")
+                grows.append([
+                    Paragraph(str(i), S),
+                    Paragraph(gene_txt, S),
+                    Paragraph(f"{esc(v['nm'] or '-')}<br/><i>{esc(v['mane'])}</i>", S),
+                    Paragraph(esc(v["c"] or "-"), S),
+                    Paragraph(esc(v["p"] or "-"), S),
+                    Paragraph(esc(v["vtype"]), S),
+                    Paragraph(esc(v.get("t_vaf", "")), S),
+                    Paragraph(esc(v.get("t_dp", "")), S),
+                ])
+                if v["driver"]:
+                    gshade.append(("BACKGROUND", (0, i), (-1, i), lightred))
+            gt = LongTable(grows, colWidths=[7 * mm, 22 * mm, 33 * mm, 30 * mm, 30 * mm, 32 * mm, 13 * mm, 13 * mm], repeatRows=1)
+            gt.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), navy), ("GRID", (0, 0), (-1, -1), 0.4, grey), ("VALIGN", (0, 0), (-1, -1), "TOP")] + gshade))
+            story.append(gt)
+        else:
+            story.append(Paragraph("No rare non-synonymous germline variants were reported.", N))
+        story.append(Spacer(1, 10))
+
+    combined_hits = {**ctx["driver_hits"], **(ctx.get("germline_driver_hits") or {})}
+    if combined_hits:
+        parts = [f"{gene} ({'; '.join((c or p or 'variant') for _, c, p in vars_)})" for gene, vars_ in combined_hits.items()]
         head = "POSITIVE: driver gene alteration(s) detected"
         body = (
             f"Alteration(s) were found in: {esc('; '.join(parts))}. This finding does not by itself establish a diagnosis "
@@ -300,42 +394,25 @@ def build_patient_pdf(pdf_path: str, ctx: dict[str, Any]) -> None:
     doc.build(story, canvasmaker=NumberedCanvas)
 
 
-def generate_report_from_files(
-    final_csv: str,
-    pdf_out: str,
-    prefix: str,
-    query_sample: str,
-    analysis_mode: str,
-    project_name: str,
-    tumor_bam: str,
-    normal_bam: str = "",
-    normal_label: str = "",
-    bed_file: str = "",
-    patients_tsv: str = "",
-    mane_file: str = "",
-    mi_root: str = "",
-    samtools_bin: str = "samtools",
-) -> bool:
-    if not os.path.exists(final_csv):
-        return False
-    paired = analysis_mode == "somatic_paired"
-    panel_dict = GERMLINE_PANEL if analysis_mode == "germline" else SOMATIC_PANEL
-    mane = load_mane(mane_file)
-    patients = dict(read_rows(patients_tsv, ("sample_id", "patient_name"))) if patients_tsv else {}
-
-    with open(final_csv, newline="", encoding="utf-8") as fh:
-        rows = list(csv.DictReader(fh))
-
+def _parse_variant_rows(
+    rows: list[dict[str, str]],
+    panel_dict: dict[str, tuple[str, str, str]],
+    mane: dict[str, str] | None,
+    paired: bool,
+    drop_synonymous: bool = False,
+) -> tuple[list[dict[str, Any]], dict[str, list[tuple[int, str, str]]]]:
     variants: list[dict[str, Any]] = []
     driver_hits: dict[str, list[tuple[int, str, str]]] = {}
     for r in rows:
+        ex = (r.get("ExonicFunc.refGene") or "").strip().lower()
+        syn = ex == "synonymous snv"
+        if drop_synonymous and syn:
+            continue
         trs = transcripts_for(r)
         genes = row_genes(r, trs)
         hit_genes = [g for g in genes if g in panel_dict]
         gene = hit_genes[0] if hit_genes else (genes[0] if genes else "-")
         tr, nm, label, _ = pick_transcript(trs, gene, mane)
-        ex = (r.get("ExonicFunc.refGene") or "").strip().lower()
-        syn = ex == "synonymous snv"
         driver = bool(hit_genes) and not (IGNORE_SYNONYMOUS_FOR_DRIVER and syn)
         v: dict[str, Any] = {
             "gene": gene,
@@ -358,6 +435,57 @@ def generate_report_from_files(
         variants.append(v)
         if driver:
             driver_hits.setdefault(gene, []).append((len(variants), v["c"], v["p"]))
+    return variants, driver_hits
+
+
+def generate_report_from_files(
+    final_csv: str,
+    pdf_out: str,
+    prefix: str,
+    query_sample: str,
+    analysis_mode: str,
+    project_name: str,
+    tumor_bam: str,
+    normal_bam: str = "",
+    normal_label: str = "",
+    bed_file: str = "",
+    patients_tsv: str = "",
+    mane_file: str = "",
+    mi_root: str = "",
+    samtools_bin: str = "samtools",
+    germline_csv: str = "",
+) -> bool:
+    if not os.path.exists(final_csv):
+        return False
+    paired = analysis_mode == "somatic_paired"
+    panel_dict = GERMLINE_PANEL if analysis_mode == "germline" else SOMATIC_PANEL
+    mane = load_mane(mane_file)
+    patients = dict(read_rows(patients_tsv, ("sample_id", "patient_name"))) if patients_tsv else {}
+
+    with open(final_csv, newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+
+    variants, driver_hits = _parse_variant_rows(
+        rows,
+        panel_dict,
+        mane,
+        paired=paired,
+        drop_synonymous=(analysis_mode == "germline"),
+    )
+
+    has_germline_section = bool(germline_csv and os.path.exists(germline_csv) and analysis_mode != "germline")
+    germline_variants: list[dict[str, Any]] = []
+    germline_driver_hits: dict[str, list[tuple[int, str, str]]] = {}
+    if has_germline_section:
+        with open(germline_csv, newline="", encoding="utf-8") as gfh:
+            g_rows = list(csv.DictReader(gfh))
+        germline_variants, germline_driver_hits = _parse_variant_rows(
+            g_rows,
+            GERMLINE_PANEL,
+            mane,
+            paired=False,
+            drop_synonymous=True,
+        )
 
     t_cov, t_mq = sample_qc_metrics(tumor_bam, bed_file or None, os.path.join(mi_root, query_sample) if mi_root else "", samtools_bin=samtools_bin)
     n_cov = n_mq = None
@@ -369,8 +497,8 @@ def generate_report_from_files(
         sid, pname = lookup_patient(patients, prefix)
 
     labels = {
-        "somatic_paired": "Somatic, tumor + matched normal",
-        "somatic_tumoronly": "Somatic, tumor-only",
+        "somatic_paired": "Somatic (tumor + matched normal) & Germline",
+        "somatic_tumoronly": "Somatic (tumor-only) & Germline",
         "germline": "Germline",
     }
     ctx = {
@@ -387,6 +515,11 @@ def generate_report_from_files(
         "variants": variants,
         "driver_hits": driver_hits,
         "panel": panel_dict,
+        "has_germline_section": has_germline_section,
+        "germline_variants": germline_variants,
+        "germline_driver_hits": germline_driver_hits,
+        "germline_panel": GERMLINE_PANEL,
+        "germline_source_label": normal_label if paired and normal_label else (sid or prefix),
     }
     build_patient_pdf(pdf_out, ctx)
     return True
@@ -395,6 +528,7 @@ def generate_report_from_files(
 def main() -> None:
     p = argparse.ArgumentParser(description="Generate OraRaksha clinical PDF report.")
     p.add_argument("--final-csv", required=True)
+    p.add_argument("--germline-csv", default="")
     p.add_argument("--pdf-out", required=True)
     p.add_argument("--prefix", required=True)
     p.add_argument("--query-sample", required=True)
@@ -411,6 +545,7 @@ def main() -> None:
     args = p.parse_args()
     ok = generate_report_from_files(
         final_csv=args.final_csv,
+        germline_csv=args.germline_csv,
         pdf_out=args.pdf_out,
         prefix=args.prefix,
         query_sample=args.query_sample,

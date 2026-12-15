@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "OraRaksha \u2014 Standalone Sequencing & Variant Explorer",
+        "title": "OraRaksha: Analysis Companion",
         "width": 1360,
         "height": 880,
         "minWidth": 1024,
