@@ -7,7 +7,7 @@ ARG APP_GID=1000
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app/backend
+    PYTHONPATH=/app/backend:/app/packages/oraraksha-workflow-core/src
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates procps \
@@ -23,8 +23,6 @@ RUN pixi install -e default && pixi clean cache --yes || pixi install -e default
 COPY --chown=${APP_UID}:${APP_GID} packages/oraraksha-workflow-core /app/packages/oraraksha-workflow-core
 COPY --chown=${APP_UID}:${APP_GID} workflow /app/workflow
 COPY --chown=${APP_UID}:${APP_GID} backend /app/backend
-
-RUN /app/workflow/.pixi/envs/default/bin/pip install --no-deps --no-build-isolation -e /app/packages/oraraksha-workflow-core
 
 # Route hardcoded #!/usr/bin/perl (e.g. ANNOVAR coding_change.pl) to Pixi's full Perl
 RUN mkdir -p /app/data/db /app/data/projects /app/data/.tmp /app/resources \

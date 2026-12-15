@@ -382,7 +382,7 @@ impl PlatformOps for WindowsPlatform {
                      pkill -9 -f '[c]elery.*celery_app' || true; \
                      pkill -9 -f '[/]app/frontend/.output/server/index.mjs' || true; \
                      sleep 1; \
-                     tar -xzf '{wsl_tar}' -C / app/backend app/frontend/.output usr/local/bin/oraraksha-start.sh && \
+                     tar -xzf '{wsl_tar}' -C / app/packages/oraraksha-workflow-core app/backend app/frontend/.output usr/local/bin/oraraksha-start.sh && \
                      chmod +x /usr/local/bin/oraraksha-start.sh && \
                      echo '{APP_VERSION}' > /app/.oraraksha-version"
                 );

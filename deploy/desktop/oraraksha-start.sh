@@ -53,7 +53,7 @@ chmod 0755 /usr/bin/perl
 chmod +x /app/resources/mapinsights/* 2>/dev/null || true
 
 export PATH="/app/workflow/.pixi/envs/default/bin:/app/resources/annovar:/usr/local/bin:$PATH"
-export PYTHONPATH="/app/backend"
+export PYTHONPATH="/app/backend:/app/packages/oraraksha-workflow-core/src"
 export API_PREFIX="/api"
 export COOKIE_PATH="/"
 export COOKIE_SECURE="false"
