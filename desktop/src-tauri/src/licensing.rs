@@ -133,9 +133,13 @@ pub fn save_license(l: &StoredLicense) -> Result<(), String> {
     fs::write(license_path(), body).map_err(|e| e.to_string())
 }
 
+fn resolve_embedded_pubkey(build_pubkey: Option<&str>) -> Option<String> {
+    build_pubkey.map(str::trim).filter(|k| !k.is_empty()).map(str::to_string)
+}
+
 pub fn public_key() -> Result<String, String> {
-    if let Some(k) = BUILD_PUBKEY {
-        return Ok(k.to_string());
+    if let Some(k) = resolve_embedded_pubkey(BUILD_PUBKEY) {
+        return Ok(k);
     }
     if env() == Env::Local {
         return client::public_key(&api_base()).map_err(|e| e.to_string());
@@ -173,8 +177,11 @@ pub fn ensure() -> Result<Ensured, String> {
     let pk = public_key()?;
     if let Some(s) = load_license() {
         match lease::validate(&s.lease, &pk, &fp, now()) {
-            Err(LeaseError::WrongMachine) | Err(LeaseError::BadSignature) | Err(LeaseError::Malformed) => {
-                return Err("LICENSE_REQUIRED:Stored license is not valid for this machine. Enter your access key again.".into());
+            Err(LeaseError::WrongMachine) => {
+                return Err("LICENSE_REQUIRED:Stored license belongs to a different machine. Enter your access key again.".into());
+            }
+            Err(LeaseError::BadSignature) | Err(LeaseError::Malformed) => {
+                return Err("LICENSE_REQUIRED:Stored license could not be verified. Enter your access key again.".into());
             }
             _ => {}
         }
@@ -482,5 +489,13 @@ mod tests {
         if BUILD_ENV.is_none() {
             assert_eq!(Env::resolve(BUILD_ENV, Some("local")), Env::Prod);
         }
+    }
+
+    #[test]
+    fn empty_embedded_pubkey_is_ignored() {
+        assert_eq!(resolve_embedded_pubkey(None), None);
+        assert_eq!(resolve_embedded_pubkey(Some("")), None);
+        assert_eq!(resolve_embedded_pubkey(Some("   \n")), None);
+        assert_eq!(resolve_embedded_pubkey(Some(" pk_b64 ")), Some("pk_b64".to_string()));
     }
 }
