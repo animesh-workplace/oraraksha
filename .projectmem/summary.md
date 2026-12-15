@@ -6,6 +6,7 @@ _Last updated: 2026-12-15_
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
 
 ## Recent issues
+- [DONE] #0040 desktop/src-tauri/src/licensing.rs: v0.4.0-dev.3 license check loops because empty ORARAKSHA_LICENSE_PUBKEY='' in CI shadows Env::Local public_key() lookup (fixed)
 - [DONE] #0039 GHCR build-core failed: /app/workflow/.pixi/envs/default/bin/pip not found in pixi env; Dockerfile.wsl & oraraksha-start.sh also lacked packages/oraraksha-workflow-core on PYTHONPATH [deploy/standalone/Dockerfile.api:27] (fixed)
 - [DONE] #0038 CI rootfs-mount-smoke failed pulling quay.io/minio/minio:latest with 401 Unauthorized [tests/e2e/rclone_mount_smoke.sh:15] (fixed)
 - [DONE] #0037 CI backend job failed editable pip install with Multiple top-level packages discovered in a flat-layout: app, alembic; ruff/mypy also had lint/type errors [backend/pyproject.toml] (fixed)
@@ -15,8 +16,7 @@ Replace this placeholder with a concise description of what this project does, w
 - [DONE] #0033 OPEN (Linux): Drag and drop fails in WebKitGTK AppImage because tauri.conf.json sets dragDropEnabled=false for Windows WebView2 [desktop/src-tauri/tauri.linux.conf.json] (fixed)
 - [DONE] #0032 Desktop setup/installing screen still showed text OR badge instead of the new OraRaksha logo [desktop/ui/index.html:180] (fixed)
 - [DONE] #0031 Snakemake crashes with KeyError: getpwuid(): uid not found when Linux container runs as non-1000 host UID [deploy/desktop/compose.yml:33] (fixed)
-- [DONE] #0030 GitHub Actions prepare-release job fails with fatal: not a git repository when running gh release without actions/checkout [.github/workflows/release-desktop.yml:25] (fixed)
-- ...and 30 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 31 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - ...1 earlier decision not shown (`pjm search`, or `search_events(query)` via MCP)
@@ -37,7 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Lowered minimum install free-space requirement from 70 GB to 10 GB across all OSes and set rclone VFS CACHE_MAX to 10G since reference genomes are streamed read-only from RustFS.
 
 ## Notes
-- Commit d02517c: fix(linux): run desktop api/worker containers with host UID:GID (files: deploy/desktop/compose.yml,desktop/src-tauri/src/main.rs)
 - Commit a66f2bb: fix(desktop): remove duplicate HOME key in compose and parallelize Linux/Windows builds (files: .github/workflows/release-desktop.yml,deploy/desktop/compose.yml)
 - Commit 8e8be47: fix(ci): pass --repo to gh release in prepare-release job (files: .github/workflows/release-desktop.yml)
 - Commit be9965e: fix(desktop): set USER/LOGNAME in compose and use new logo on setup page (files: deploy/desktop/compose.yml,desktop/ui/index.html,desktop/ui/logo.png)
@@ -47,6 +46,7 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit 18441ea: fix(ci): resolve backend setuptools flat-layout/lint/mypy and switch smoke S3 to rustfs (files: backend/app/api/admin.py,backend/app/api/jobs.py,backend/app/api/projects.py,backend/app/api/viewer.py,backend/app/config.py,backend/app/db/models.py)
 - Commit a54053f: chore(desktop): bump version to 0.4.0 and regenerate OS icons (files: desktop/package.json,desktop/src-tauri/Cargo.toml,desktop/src-tauri/icons/128x128.png,desktop/src-tauri/icons/128x128@2x.png,desktop/src-tauri/icons/32x32.png,desktop/src-tauri/icons/64x64.png)
 - Commit a6eb115: fix(docker): wire oraraksha-workflow-core via PYTHONPATH in api and wsl images (files: deploy/desktop/Dockerfile.wsl,deploy/desktop/oraraksha-start.sh,deploy/standalone/Dockerfile.api,desktop/src-tauri/Cargo.lock,desktop/src-tauri/src/platform/windows.rs)
+- Commit 669dc13: chore(desktop): lower minimum disk requirement to 10 GB and set rclone cache max to 10G (files: desktop/src-tauri/src/licensing.rs,desktop/src-tauri/src/main.rs,desktop/ui/index.html)
 
 ## Key files
 - `frontend/app/pages/index.vue`
@@ -56,13 +56,13 @@ Replace this placeholder with a concise description of what this project does, w
 - `deploy/desktop/compose.yml`
 - `desktop/src-tauri/Cargo.lock`
 - `deploy/standalone/compose.yml`
-- `desktop/src-tauri/Cargo.toml`
 - `desktop/package.json`
+- `desktop/src-tauri/Cargo.toml`
 - `desktop/ui/index.html`
 - `deploy/desktop/oraraksha-start.sh`
+- `desktop/src-tauri/src/licensing.rs`
 - `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
-- `desktop/src-tauri/src/licensing.rs`
 - `deploy/standalone/compose.dev.yml`
 - `desktop/src-tauri/capabilities/default.json`
 - `main.rs`
