@@ -22,7 +22,13 @@ def _num(s: str | None) -> float | None:
         return None
 
 
-def filter_annotated_csv(annotated_csv: str, subset_csv: str, final_csv: str, paired: bool) -> int:
+def filter_annotated_csv(
+    annotated_csv: str,
+    subset_csv: str,
+    final_csv: str,
+    paired: bool,
+    drop_synonymous: bool = False,
+) -> int:
     with open(annotated_csv, newline="", encoding="utf-8") as fh:
         rd = csv.DictReader(fh)
         fields = rd.fieldnames or []
@@ -45,6 +51,8 @@ def filter_annotated_csv(annotated_csv: str, subset_csv: str, final_csv: str, pa
         w.writerows(kept)
 
     sel = [r for r in kept if (r.get("Func.refGene", "") or "").strip().lower() in KEEP_FUNC]
+    if drop_synonymous:
+        sel = [r for r in sel if (r.get("ExonicFunc.refGene", "") or "").strip().lower() != "synonymous snv"]
     vcol = "Tumor_VAF" if paired else "VAF"
 
     def key(r: dict[str, str]) -> tuple[int, float]:
@@ -65,8 +73,9 @@ def main() -> None:
     p.add_argument("--subset-csv", required=True)
     p.add_argument("--final-csv", required=True)
     p.add_argument("--paired", action="store_true")
+    p.add_argument("--drop-synonymous", action="store_true")
     args = p.parse_args()
-    filter_annotated_csv(args.input_csv, args.subset_csv, args.final_csv, args.paired)
+    filter_annotated_csv(args.input_csv, args.subset_csv, args.final_csv, args.paired, drop_synonymous=args.drop_synonymous)
 
 
 if __name__ == "__main__":

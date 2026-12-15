@@ -17,6 +17,9 @@ dev = ["pytest>=8.0", "ruff>=0.8", "mypy>=1.13"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+oraraksha_workflow_core = ["assets/*.png"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]

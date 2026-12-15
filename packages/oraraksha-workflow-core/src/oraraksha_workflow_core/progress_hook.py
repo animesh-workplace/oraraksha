@@ -24,8 +24,11 @@ RULE_TO_STAGE: dict[str, str] = {
     "mutect2_paired": "calling",
     "mutect2_tumoronly": "calling",
     "germline_calling": "calling",
+    "germline_calling_parallel": "calling",
     "annovar_annotate": "annotation",
+    "annovar_annotate_germline": "annotation",
     "filter_and_csv": "annotation",
+    "filter_and_csv_germline": "annotation",
     "patient_pdf": "report",
 }
 

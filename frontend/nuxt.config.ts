@@ -60,7 +60,7 @@ export default defineNuxtConfig({
     baseURL: process.env.NUXT_APP_BASE_URL || '/',
     head: {
       htmlAttrs: { lang: 'en' },
-      title: 'OraRaksha — Oral Cancer Sequencing & Variant Explorer | BRIC-NIBMG',
+      title: 'OraRaksha: Analysis Companion',
       meta: [
         { charset: 'utf-8' },
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },

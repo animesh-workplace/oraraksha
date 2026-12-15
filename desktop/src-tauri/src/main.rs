@@ -618,6 +618,7 @@ fn main() {
         .manage(LogBuffer(Mutex::new(Vec::new())))
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
+            platform::current().on_setup(&app.handle().clone());
             if headless {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.hide();

@@ -28,7 +28,7 @@ if ANALYSIS_MODE == "somatic_tumoronly":
             set -euo pipefail
             python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'mutect2_tumoronly', 'running')"
             mkdir -p "$(dirname "{output.manual}")"
-            export JAVA_TOOL_OPTIONS="-Xmx{params.heap}"
+            export JAVA_TOOL_OPTIONS="-Xmx{params.heap} -Djava.io.tmpdir=${{TMPDIR:-/app/data/.tmp}}"
             gatk Mutect2 -R "{input.ref}" -I "{input.bam}" -tumor "{wildcards.prefix}" \
                 --germline-resource "{input.gnomad}" --native-pair-hmm-threads {threads} \
                 {params.bed} -O "{output.unfilt}"
@@ -66,7 +66,7 @@ elif ANALYSIS_MODE == "somatic_paired":
             set -euo pipefail
             python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'mutect2_paired', 'running')"
             mkdir -p "$(dirname "{output.manual}")"
-            export JAVA_TOOL_OPTIONS="-Xmx{params.heap}"
+            export JAVA_TOOL_OPTIONS="-Xmx{params.heap} -Djava.io.tmpdir=${{TMPDIR:-/app/data/.tmp}}"
             gatk Mutect2 -R "{input.ref}" -I "{input.tbam}" -tumor "{params.tsm}" \
                 -I "{input.nbam}" -normal "{params.nsm}" \
                 --germline-resource "{input.gnomad}" --native-pair-hmm-threads {threads} \
