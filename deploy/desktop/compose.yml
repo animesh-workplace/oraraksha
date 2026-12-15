@@ -1,5 +1,8 @@
 # OraRaksha Production Desktop Compose (macOS / Linux / Windows via Podman or Docker)
-# Uses pre-built GHCR images — separate from deploy/standalone/compose.yml (NIBMG portal dev/server setup).
+# Uses pre-built GHCR images — separate from root docker-compose.yml (NIBMG portal dev/server setup).
+# Explicit project name prevents `compose down --remove-orphans` from colliding with `oraraksha` (portals/oraraksha).
+
+name: oraraksha-desktop-app
 
 networks:
   oraraksha-desktop-net:
@@ -9,7 +12,7 @@ networks:
 services:
   redis:
     image: redis:7.4.2-alpine
-    container_name: oraraksha-desktop-redis
+    container_name: oraraksha-${ORARAKSHA_OS:-desktop}-app-redis
     restart: unless-stopped
     command: ["redis-server", "--save", "", "--appendonly", "no", "--dir", "/tmp"]
     networks:
@@ -27,7 +30,7 @@ services:
   api:
     image: ghcr.io/animesh-workplace/oraraksha-core:${ORARAKSHA_IMAGE_TAG:-latest}
     platform: linux/amd64
-    container_name: oraraksha-desktop-api
+    container_name: oraraksha-${ORARAKSHA_OS:-desktop}-app-api
     user: "${CONTAINER_UID:-1000}:${CONTAINER_GID:-1000}"
     restart: unless-stopped
     environment:
@@ -70,7 +73,7 @@ services:
   worker:
     image: ghcr.io/animesh-workplace/oraraksha-core:${ORARAKSHA_IMAGE_TAG:-latest}
     platform: linux/amd64
-    container_name: oraraksha-desktop-worker
+    container_name: oraraksha-${ORARAKSHA_OS:-desktop}-app-worker
     user: "${CONTAINER_UID:-1000}:${CONTAINER_GID:-1000}"
     restart: unless-stopped
     command:
@@ -116,7 +119,7 @@ services:
 
   web:
     image: ghcr.io/animesh-workplace/oraraksha-web:${ORARAKSHA_IMAGE_TAG:-latest}
-    container_name: oraraksha-desktop-web
+    container_name: oraraksha-${ORARAKSHA_OS:-desktop}-app-web
     restart: unless-stopped
     environment:
       NUXT_APP_BASE_URL: "/"

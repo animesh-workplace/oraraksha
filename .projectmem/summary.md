@@ -6,6 +6,7 @@ _Last updated: 2026-12-15_
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
 
 ## Recent issues
+- [DONE] #0041 deploy/desktop/compose.yml: missing top-level 'name:' caused Docker Compose project name to default to 'oraraksha' (from .../OraRaksha/compose.yml), so 'compose down --remove-orphans' killed oraraksha-standalone-* services started via pixi (fixed)
 - [DONE] #0040 desktop/src-tauri/src/licensing.rs: v0.4.0-dev.3 license check loops because empty ORARAKSHA_LICENSE_PUBKEY='' in CI shadows Env::Local public_key() lookup (fixed)
 - [DONE] #0039 GHCR build-core failed: /app/workflow/.pixi/envs/default/bin/pip not found in pixi env; Dockerfile.wsl & oraraksha-start.sh also lacked packages/oraraksha-workflow-core on PYTHONPATH [deploy/standalone/Dockerfile.api:27] (fixed)
 - [DONE] #0038 CI rootfs-mount-smoke failed pulling quay.io/minio/minio:latest with 401 Unauthorized [tests/e2e/rclone_mount_smoke.sh:15] (fixed)
@@ -15,8 +16,7 @@ Replace this placeholder with a concise description of what this project does, w
 - [DONE] #0034 OPEN (Linux): RunEvent::Exit unmounts rclone without stopping Docker/Podman compose stack, leaving stale FUSE mounts and forcing 18003/18004 port fallback on relaunch [desktop/src-tauri/src/main.rs:1543] (fixed)
 - [DONE] #0033 OPEN (Linux): Drag and drop fails in WebKitGTK AppImage because tauri.conf.json sets dragDropEnabled=false for Windows WebView2 [desktop/src-tauri/tauri.linux.conf.json] (fixed)
 - [DONE] #0032 Desktop setup/installing screen still showed text OR badge instead of the new OraRaksha logo [desktop/ui/index.html:180] (fixed)
-- [DONE] #0031 Snakemake crashes with KeyError: getpwuid(): uid not found when Linux container runs as non-1000 host UID [deploy/desktop/compose.yml:33] (fixed)
-- ...and 31 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 32 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - ...1 earlier decision not shown (`pjm search`, or `search_events(query)` via MCP)
@@ -37,7 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Lowered minimum install free-space requirement from 70 GB to 10 GB across all OSes and set rclone VFS CACHE_MAX to 10G since reference genomes are streamed read-only from RustFS.
 
 ## Notes
-- Commit a66f2bb: fix(desktop): remove duplicate HOME key in compose and parallelize Linux/Windows builds (files: .github/workflows/release-desktop.yml,deploy/desktop/compose.yml)
 - Commit 8e8be47: fix(ci): pass --repo to gh release in prepare-release job (files: .github/workflows/release-desktop.yml)
 - Commit be9965e: fix(desktop): set USER/LOGNAME in compose and use new logo on setup page (files: deploy/desktop/compose.yml,desktop/ui/index.html,desktop/ui/logo.png)
 - Commit c1df158: fix(desktop): cross-OS Open Folder, Linux shutdown/health parity, and WebKitGTK drag-and-drop (files: AGENTS.md,backend/app/config.py,desktop/src-tauri/build.rs,desktop/src-tauri/capabilities/default.json,desktop/src-tauri/gen/schemas/acl-manifests.json,desktop/src-tauri/gen/schem...
@@ -47,6 +46,7 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit a54053f: chore(desktop): bump version to 0.4.0 and regenerate OS icons (files: desktop/package.json,desktop/src-tauri/Cargo.toml,desktop/src-tauri/icons/128x128.png,desktop/src-tauri/icons/128x128@2x.png,desktop/src-tauri/icons/32x32.png,desktop/src-tauri/icons/64x64.png)
 - Commit a6eb115: fix(docker): wire oraraksha-workflow-core via PYTHONPATH in api and wsl images (files: deploy/desktop/Dockerfile.wsl,deploy/desktop/oraraksha-start.sh,deploy/standalone/Dockerfile.api,desktop/src-tauri/Cargo.lock,desktop/src-tauri/src/platform/windows.rs)
 - Commit 669dc13: chore(desktop): lower minimum disk requirement to 10 GB and set rclone cache max to 10G (files: desktop/src-tauri/src/licensing.rs,desktop/src-tauri/src/main.rs,desktop/ui/index.html)
+- Commit cdc159e: fix(desktop): ignore empty ORARAKSHA_LICENSE_PUBKEY in local builds (files: desktop/src-tauri/src/licensing.rs)
 
 ## Key files
 - `frontend/app/pages/index.vue`
@@ -56,11 +56,11 @@ Replace this placeholder with a concise description of what this project does, w
 - `deploy/desktop/compose.yml`
 - `desktop/src-tauri/Cargo.lock`
 - `deploy/standalone/compose.yml`
-- `desktop/package.json`
 - `desktop/src-tauri/Cargo.toml`
+- `desktop/package.json`
 - `desktop/ui/index.html`
-- `deploy/desktop/oraraksha-start.sh`
 - `desktop/src-tauri/src/licensing.rs`
+- `deploy/desktop/oraraksha-start.sh`
 - `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
 - `deploy/standalone/compose.dev.yml`
