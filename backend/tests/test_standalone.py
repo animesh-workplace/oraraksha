@@ -118,3 +118,51 @@ def test_standalone_verify_rejects_missing_file(client, monkeypatch):
     assert vres.status_code == 200
     assert vres.json()["ok"] is False
     assert vres.json()["rows"][0]["ok"] is False
+    assert "File not found: /nonexistent/file_R1.fastq.gz" in vres.json()["errors"][0]
+
+    win_path = r"C:\Users\alice\data\P1_T_R1.fastq.gz"
+    win_sheet = f"patient_id\tsample_name\tsample_type\tfastq_path\nP1\tP1_T\ttumor\t{win_path}\n"
+    wres = client.post(
+        f"/oraraksha/api/projects/{pid}/verify",
+        data={"analysis_mode": "somatic_paired"},
+        files={"samplesheet": ("win_bad.tsv", win_sheet.encode("utf-8"), "text/tab-separated-values")},
+    )
+    assert wres.status_code == 200
+    wdata = wres.json()
+    assert wdata["ok"] is False
+    assert wdata["rows"][0]["fastq_path"] == win_path
+    assert wdata["errors"][0] == f"Row 2 (P1_T): File not found: {win_path}"
+    assert "/mnt/c" not in wdata["errors"][0]
+    assert "mounted host root" not in wdata["errors"][0]
+
+
+def test_project_stats_clinician_charts(tmp_path):
+    from app.services.standalone import compute_project_stats
+
+    pdir = tmp_path / "proj"
+    (pdir / "annovar").mkdir(parents=True)
+    (pdir / "mapinsights" / "P1_T").mkdir(parents=True)
+    (pdir / "mapinsights" / "P1_T" / "summary.txt").write_text(
+        "Mean coverage: 142.5\nMean mapping quality: 58.2\n", encoding="utf-8"
+    )
+    (pdir / "annovar" / "P1_T_annotated.hg38_exonic_splicing_rare.csv").write_text(
+        "Gene.refGene,ExonicFunc.refGene,Func.refGene,Ref,Alt,Tumor_VAF,Tumor_DP,CLNSIG\n"
+        "TP53,nonsynonymous SNV,exonic,G,A,0.42,180,Pathogenic\n"
+        "PIK3CA,frameshift deletion,exonic,AT,A,0.18,120,Uncertain_significance\n",
+        encoding="utf-8",
+    )
+    (pdir / "annovar" / "P1_T_germline_annotated.hg38_exonic_splicing_rare.csv").write_text(
+        "Gene.refGene,ExonicFunc.refGene,Func.refGene,Ref,Alt,VAF,DP,CLNSIG\n"
+        "BRCA2,stopgain,exonic,C,T,0.51,95,Likely_pathogenic\n",
+        encoding="utf-8",
+    )
+
+    stats = compute_project_stats(str(pdir), {"nodes": []})
+    assert stats["coverage"]["mean_coverage"] == 142.5
+    assert stats["coverage"]["mean_mq"] == 58.2
+    assert len(stats["variants"]["vaf_depth"]) == 3
+    assert stats["variants"]["clinsig"]["pathogenic_total"] == 2
+    assert stats["variants"]["clinsig"]["somatic"][0] == 1
+    assert stats["variants"]["clinsig"]["germline"][1] == 1
+    assert set(stats["variants"]["oncoprint"]["genes"]) == {"TP53", "PIK3CA", "BRCA2"}
+    assert len(stats["variants"]["oncoprint"]["cells"]) == 3
