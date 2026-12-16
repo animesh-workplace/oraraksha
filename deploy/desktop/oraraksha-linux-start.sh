@@ -118,6 +118,9 @@ nohup env \
   PORT="$WEB_PORT" \
   HOST="127.0.0.1" \
   NUXT_PUBLIC_API_BASE="http://127.0.0.1:${API_PORT}/api" \
+  NUXT_PUBLIC_WS_ORIGIN="ws://127.0.0.1:${API_PORT}" \
+  NUXT_PUBLIC_HTTP_PORT="$WEB_PORT" \
+  NUXT_PUBLIC_API_PORT="$API_PORT" \
   "$BUN_BIN" "$APP_DIR/frontend/.output/server/index.mjs" \
   </dev/null >"$LOG_DIR/web.log" 2>&1 &
 echo $! > "$RUN_DIR/web.pid"
