@@ -202,6 +202,16 @@ def test_workflow_state_error_and_resume_chain(tmp_path):
     assert by_id["alignment"]["processing_count"] == 0
     assert by_id["report"]["status"] == "failed"
 
+    # Stopped runs also mark non-completed nodes failed (no stuck spinner).
+    stop_state = compute_workflow_state(
+        str(pdir), "germline", "stopped", "keep_final_and_bams", events_run1, active_run_id=1, run_started_at=t0
+    )
+    by_id_stop = {n["id"]: n for n in stop_state["nodes"]}
+    assert by_id_stop["fastqc"]["status"] == "completed"
+    assert by_id_stop["alignment"]["status"] == "failed"
+    assert by_id_stop["alignment"]["processing_count"] == 0
+    assert by_id_stop["report"]["status"] == "failed"
+
     # On resume (active_run_id=2), completed items from run 1 stay completed; run 1 running/error items reset to queued
     # until run 2 picks them up.
     events_run2 = events_run1 + [

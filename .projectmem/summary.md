@@ -37,7 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Linux desktop app now uses a native zero-root Pixi runtime (oraraksha-linux-start.sh / oraraksha-linux-stop.sh + bundled oraraksha-app.tar.gz, pixi, bun, rclone) instead of Docker/Podman containers, eliminating uidmap/newuidmap, policy.json, AppArmor, and pkexec fuse.conf issues across Linux...
 
 ## Notes
-- Audited AppRun + linuxdeploy-plugin-gtk.sh inside the AppImage: also injects PERLLIB, GSETTINGS_SCHEMA_DIR, GI_TYPELIB_PATH, GIO_MODULE_DIR, GTK_*, GDK_PIXBUF_MODULE_FILE, QT_PLUGIN_PATH, GST_PLUGIN_SYSTEM_PATH. Scrubbed all of them in unix_common::host_command() and oraraksha-linux-start.sh.
 - Commit e1d1abd: fix(linux): scrub AppImage PYTHONHOME/PERLLIB/GTK env and stream pixi logs (files: deploy/desktop/oraraksha-linux-start.sh,desktop/src-tauri/src/platform/unix_common.rs)
 - Commit 55e1cd4: fix(linux): export ALLOWED_ORIGINS as JSON array for pydantic-settings (files: deploy/desktop/oraraksha-linux-start.sh)
 - Commit 6bcdd34: fix(linux): pass dynamic WS/API/HTTP ports to desktop frontend runtime (files: deploy/desktop/oraraksha-linux-start.sh)
@@ -47,6 +46,7 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit 7bf0de6: fix(linux,ui): scope WebKit DMABUF disable to legacy Ubuntu, restore titlebar buttons, and optimize DAG (files: desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/tauri.linux.conf.json,frontend/app/assets/css/main.css,frontend/app/components/WorkflowLinkerGraph.vue)
 - Fixed Ubuntu 24.04 AppImage missing minimize/maximize titlebar buttons: pre_init now sets GSETTINGS_SCHEMA_DIR=/usr/share/glib-2.0/schemas (instead of unsetting it, which allowed XDG_DATA_DIRS APPDIR schemas to win) and on_setup sets gtk-decoration-layout on gtk::Settings::default() from host...
 - Fixed UTC timestamp parsing for SQLite naive datetimes in My Analysis table and results elapsed timer, added table pagination, hid Resume button on completed runs, marked non-completed DAG nodes failed on error without spinner, and preserved completed stages across resume runs via...
+- Commit 5fdd532: Fix Ubuntu 24.04 titlebar buttons, UTC timing, table pagination, and resume/error DAG states (files: backend/app/api/jobs.py,backend/app/api/standalone.py,backend/app/services/runner.py,backend/app/services/standalone.py,backend/tests/test_standalone.py,desktop/src-tauri/Cargo.lock)
 
 ## Key files
 - `desktop/src-tauri/src/main.rs`
@@ -57,18 +57,18 @@ Replace this placeholder with a concise description of what this project does, w
 - `desktop/src-tauri/Cargo.lock`
 - `desktop/src-tauri/src/licensing.rs`
 - `deploy/standalone/compose.yml`
-- `desktop/package.json`
-- `desktop/src-tauri/Cargo.toml`
 - `desktop/ui/index.html`
+- `desktop/src-tauri/Cargo.toml`
+- `desktop/package.json`
 - `deploy/desktop/oraraksha-start.sh`
 - `desktop/src-tauri/src/platform/linux.rs`
 - `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
 - `deploy/standalone/compose.dev.yml`
 - `desktop/src-tauri/capabilities/default.json`
+- `backend/app/services/standalone.py`
 - `frontend/app/pages/projects/[id]/index.vue`
 - `deploy/desktop/oraraksha-linux-start.sh`
-- `backend/app/services/standalone.py`
 
 ## Open questions
 - None logged yet.

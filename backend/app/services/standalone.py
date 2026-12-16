@@ -652,7 +652,7 @@ def compute_workflow_state(
         if nid == "inputs":
             if total > 0:
                 status = "completed"
-            elif project_status in ("error", "failed"):
+            elif project_status in ("error", "failed", "stopped"):
                 status = "failed"
             else:
                 status = "queued"
@@ -672,7 +672,7 @@ def compute_workflow_state(
             )
             if is_completed:
                 status = "completed"
-            elif project_status in ("error", "failed"):
+            elif project_status in ("error", "failed", "stopped"):
                 status = "failed"
                 processing = 0
             elif failed > 0:

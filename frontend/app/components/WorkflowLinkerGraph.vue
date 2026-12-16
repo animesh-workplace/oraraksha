@@ -305,7 +305,7 @@ function pick(id: string): DagNode | undefined {
                           <circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-opacity="0.25" stroke-width="2.2" />
                           <path d="M17.5 10a7.5 7.5 0 0 0-7.5-7.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
                         </svg>
-                        <span class="h-2 w-2 rounded-full bg-amber-500" />
+                        <span class="absolute h-2 w-2 rounded-full bg-amber-500" />
                       </span>
                       <!-- Completed -->
                       <span
