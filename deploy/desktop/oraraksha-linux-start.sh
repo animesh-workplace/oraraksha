@@ -12,7 +12,10 @@ WEB_PORT="${3:-8003}"
 API_PORT="${4:-8004}"
 REDIS_PORT="${5:-6379}"
 BUN_BIN="${6:-bun}"
-PIXI_BIN="${7:-pixi}"
+PIXI_BIN="${7:-$ROOT_DIR/app/bin/pixi}"
+if [[ ! -x "$PIXI_BIN" ]] && [[ -x "$ROOT_DIR/app/bin/pixi" ]]; then
+  PIXI_BIN="$ROOT_DIR/app/bin/pixi"
+fi
 
 APP_DIR="$ROOT_DIR/app"
 DATA_DIR="$ROOT_DIR/data"

@@ -183,7 +183,12 @@ impl PlatformOps for LinuxPlatform {
             emit_step(app, 2, "error", &e);
             return Err(e);
         }
-        let pixi_bin = unix_common::resolve_bundled_bin(app, "pixi");
+        let app_pixi = root.join("app/bin/pixi");
+        let pixi_bin = if app_pixi.is_file() {
+            app_pixi.to_string_lossy().to_string()
+        } else {
+            unix_common::resolve_bundled_bin(app, "pixi")
+        };
         let bun_bin = unix_common::resolve_bundled_bin(app, "bun");
         let path_env = unix_common::augmented_path(&root);
         let rclone_bin = unix_common::resolve_rclone_bin(app, &path_env);

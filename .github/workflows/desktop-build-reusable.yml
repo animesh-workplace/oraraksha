@@ -81,9 +81,6 @@ jobs:
           chmod +x desktop/src-tauri/bin/rclone
           rm -f /tmp/rclone.zip
 
-          curl -fsSL "https://github.com/prefix-dev/pixi/releases/download/v0.41.4/pixi-x86_64-unknown-linux-musl.tar.gz" | tar -xz -C desktop/src-tauri/bin pixi
-          chmod +x desktop/src-tauri/bin/pixi
-
       - name: Setup Bun & build Linux native app archive
         if: inputs.platform == 'linux'
         uses: oven-sh/setup-bun@v2
@@ -107,7 +104,10 @@ jobs:
             bun run build
           )
           STAGE=$(mktemp -d)
-          mkdir -p "$STAGE/frontend" "$STAGE/packages"
+          mkdir -p "$STAGE/frontend" "$STAGE/packages" "$STAGE/bin"
+          # Pack pixi inside oraraksha-app.tar.gz so AppImage linuxdeploy/strip cannot corrupt the static-pie musl binary
+          curl -fsSL "https://github.com/prefix-dev/pixi/releases/download/v0.41.4/pixi-x86_64-unknown-linux-musl.tar.gz" | tar -xz -C "$STAGE/bin" pixi
+          chmod +x "$STAGE/bin/pixi"
           cp -a backend "$STAGE/backend"
           cp -a packages/oraraksha-workflow-core "$STAGE/packages/oraraksha-workflow-core"
           cp -a workflow "$STAGE/workflow"

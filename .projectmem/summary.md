@@ -37,7 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Linux desktop app now uses a native zero-root Pixi runtime (oraraksha-linux-start.sh / oraraksha-linux-stop.sh + bundled oraraksha-app.tar.gz, pixi, bun, rclone) instead of Docker/Podman containers, eliminating uidmap/newuidmap, policy.json, AppArmor, and pkexec fuse.conf issues across Linux...
 
 ## Notes
-- New feature: feat(workflow,ui): add stage priorities and polish BED/results header tags [backend/app/services/standalone.py]
 - Sample-sheet verification in backend/app/services/standalone.py now preserves the user-entered path (e.g. Windows C:\... paths instead of /mnt/c/...) in row results and error messages, removes container/mount jargon, and uses 'Default BED' / 'Custom BED (N regions)' badges in...
 - Commit 91e6e1b: feat(ui,api): clean verification error messages and add targeted-panel clinician charts (files: backend/app/services/standalone.py,backend/tests/test_standalone.py,frontend/app/components/ResultStatsGrid.vue,frontend/app/pages/index.vue)
 - New feature: feat(ui,api): clean verification error messages and add targeted-panel clinician charts [backend/app/services/standalone.py]
@@ -47,6 +46,7 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit fd85c2a: feat(linux): switch Linux desktop to native zero-root Pixi runtime (no Docker/Podman/uidmap) (files: .github/workflows/desktop-build-reusable.yml,deploy/desktop/oraraksha-linux-start.sh,deploy/desktop/oraraksha-linux-stop.sh,desktop/src-tauri/src/platform/linux.rs,desktop/src-taur...
 - New feature: feat(linux): switch Linux desktop to native zero-root Pixi runtime (no Docker/Podman/uidmap) [deploy/desktop/oraraksha-linux-start.sh]
 - Commit 1d956a1: chore(ci): shorten pre-release footer note (files: .github/workflows/release-desktop.yml)
+- AppImage linuxdeploy/strip corrupts loose static-pie musl pixi binaries placed in desktop/src-tauri/bin/ (causing exit 139 SIGSEGV). Packed pixi inside oraraksha-app.tar.gz (bin/pixi) so it extracts untouched into ~/OraRaksha/app/bin/pixi.
 
 ## Key files
 - `frontend/app/pages/index.vue`
@@ -58,8 +58,8 @@ Replace this placeholder with a concise description of what this project does, w
 - `desktop/src-tauri/src/licensing.rs`
 - `deploy/standalone/compose.yml`
 - `desktop/src-tauri/Cargo.toml`
-- `desktop/package.json`
 - `desktop/ui/index.html`
+- `desktop/package.json`
 - `deploy/desktop/oraraksha-start.sh`
 - `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
