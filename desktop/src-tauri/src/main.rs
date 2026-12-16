@@ -615,6 +615,7 @@ fn run_headless(app: AppHandle) {
 }
 
 fn main() {
+    platform::current().pre_init();
     let args: Vec<String> = env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--status-file") {
         if let Some(path) = args.get(i + 1) {

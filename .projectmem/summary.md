@@ -37,16 +37,16 @@ Replace this placeholder with a concise description of what this project does, w
 - Linux desktop app now uses a native zero-root Pixi runtime (oraraksha-linux-start.sh / oraraksha-linux-stop.sh + bundled oraraksha-app.tar.gz, pixi, bun, rclone) instead of Docker/Podman containers, eliminating uidmap/newuidmap, policy.json, AppArmor, and pkexec fuse.conf issues across Linux...
 
 ## Notes
-- Fixed Linux AppImage curl/host-binary symbol lookup error (nghttp2_option_set_no_rfc9113_leading_and_trailing_ws_validation) during Pixi/Podman auto-install by adding unix_common::host_command() to scrub LD_LIBRARY_PATH before spawning host binaries (sh/curl, pixi, systemctl, podman, docker, df...
-- Commit 72ca3c6: fix(linux): scrub LD_LIBRARY_PATH for host tools in AppImage and auto-generate release notes (files: .github/workflows/release-desktop.yml,desktop/src-tauri/src/licensing.rs,desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/src/platform/unix_common.rs)
-- Rootless Podman requires setuid-root newuidmap/newgidmap from the host OS 'uidmap' package (cannot be bundled in Pixi/AppImage). Added preflight check in linux.rs::ensure_podman_socket() to fail fast with the OS install command (sudo apt install -y uidmap / dnf shadow-utils / pacman shadow)...
-- Commit fd85c2a: feat(linux): switch Linux desktop to native zero-root Pixi runtime (no Docker/Podman/uidmap) (files: .github/workflows/desktop-build-reusable.yml,deploy/desktop/oraraksha-linux-start.sh,deploy/desktop/oraraksha-linux-stop.sh,desktop/src-tauri/src/platform/linux.rs,desktop/src-taur...
 - New feature: feat(linux): switch Linux desktop to native zero-root Pixi runtime (no Docker/Podman/uidmap) [deploy/desktop/oraraksha-linux-start.sh]
 - Commit 1d956a1: chore(ci): shorten pre-release footer note (files: .github/workflows/release-desktop.yml)
 - AppImage linuxdeploy/strip corrupts loose static-pie musl pixi binaries placed in desktop/src-tauri/bin/ (causing exit 139 SIGSEGV). Packed pixi inside oraraksha-app.tar.gz (bin/pixi) so it extracts untouched into ~/OraRaksha/app/bin/pixi.
 - Commit 09db93e: fix(linux): pack pixi inside app tarball to avoid AppImage strip corruption (files: .github/workflows/desktop-build-reusable.yml,deploy/desktop/oraraksha-linux-start.sh,desktop/src-tauri/src/platform/linux.rs)
 - AppImage runtime sets PYTHONHOME and PYTHONPATH pointing to /tmp/.mount_.../usr, crashing uv/Python builds during pixi install (init_fs_encoding). Scrubbed PYTHONHOME/PYTHONPATH/APPDIR/APPIMAGE/OWD in unix_common::host_command() and oraraksha-linux-start.sh, and added -v to pixi install so...
 - Audited AppRun + linuxdeploy-plugin-gtk.sh inside the AppImage: also injects PERLLIB, GSETTINGS_SCHEMA_DIR, GI_TYPELIB_PATH, GIO_MODULE_DIR, GTK_*, GDK_PIXBUF_MODULE_FILE, QT_PLUGIN_PATH, GST_PLUGIN_SYSTEM_PATH. Scrubbed all of them in unix_common::host_command() and oraraksha-linux-start.sh.
+- Commit e1d1abd: fix(linux): scrub AppImage PYTHONHOME/PERLLIB/GTK env and stream pixi logs (files: deploy/desktop/oraraksha-linux-start.sh,desktop/src-tauri/src/platform/unix_common.rs)
+- Commit 55e1cd4: fix(linux): export ALLOWED_ORIGINS as JSON array for pydantic-settings (files: deploy/desktop/oraraksha-linux-start.sh)
+- Commit 6bcdd34: fix(linux): pass dynamic WS/API/HTTP ports to desktop frontend runtime (files: deploy/desktop/oraraksha-linux-start.sh)
+- Fixed Ubuntu 20.04 WebKitGTK crash (Could not create GBM EGL display: EGL_NOT_INITIALIZED) by setting WEBKIT_DISABLE_DMABUF_RENDERER=1 in LinuxPlatform::pre_init(), and fixed Ubuntu 24.04 Wayland AppImage dock icon by installing org.nibmg.oraraksha.png + org.nibmg.oraraksha.desktop with...
 
 ## Key files
 - `frontend/app/pages/index.vue`
@@ -57,9 +57,9 @@ Replace this placeholder with a concise description of what this project does, w
 - `desktop/src-tauri/Cargo.lock`
 - `desktop/src-tauri/src/licensing.rs`
 - `deploy/standalone/compose.yml`
-- `desktop/src-tauri/Cargo.toml`
 - `desktop/package.json`
 - `desktop/ui/index.html`
+- `desktop/src-tauri/Cargo.toml`
 - `deploy/desktop/oraraksha-start.sh`
 - `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
@@ -67,8 +67,8 @@ Replace this placeholder with a concise description of what this project does, w
 - `desktop/src-tauri/src/platform/linux.rs`
 - `desktop/src-tauri/capabilities/default.json`
 - `frontend/app/pages/projects/[id]/index.vue`
+- `deploy/desktop/oraraksha-linux-start.sh`
 - `backend/app/services/standalone.py`
-- `frontend/nuxt.config.ts`
 
 ## Open questions
 - None logged yet.

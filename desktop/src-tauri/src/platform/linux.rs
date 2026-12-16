@@ -259,16 +259,40 @@ impl PlatformOps for LinuxPlatform {
         (false, false)
     }
 
+    fn pre_init(&self) {
+        if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        }
+    }
+
     fn on_setup(&self, app: &AppHandle) {
         if let (Some(w), Some(icon)) = (app.get_webview_window("main"), app.default_window_icon()) {
             let _ = w.set_icon(icon.clone());
         }
         if let Some(data_dir) = dirs::data_local_dir() {
+            let icon_bytes = include_bytes!("../../icons/128x128@2x.png");
             let icon_dir = data_dir.join("icons/hicolor/256x256/apps");
-            let icon_dst = icon_dir.join("oraraksha-desktop.png");
-            if !icon_dst.exists() {
-                if fs::create_dir_all(&icon_dir).is_ok() {
-                    let _ = fs::write(&icon_dst, include_bytes!("../../icons/128x128@2x.png"));
+            if fs::create_dir_all(&icon_dir).is_ok() {
+                for name in ["org.nibmg.oraraksha.png", "oraraksha-desktop.png"] {
+                    let dst = icon_dir.join(name);
+                    if !dst.exists() {
+                        let _ = fs::write(&dst, icon_bytes);
+                    }
+                }
+                let _ = unix_common::host_command("gtk-update-icon-cache")
+                    .args(["-q", "-t", "-f", data_dir.join("icons/hicolor").to_str().unwrap_or("")])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+            if let Some(appimage) = std::env::var_os("APPIMAGE") {
+                let apps_dir = data_dir.join("applications");
+                if fs::create_dir_all(&apps_dir).is_ok() {
+                    let desktop = format!(
+                        "[Desktop Entry]\nType=Application\nName=OraRaksha\nComment=OraRaksha: Analysis Companion\nExec=\"{}\" %U\nIcon=org.nibmg.oraraksha\nTerminal=false\nCategories=Science;Biology;\nStartupWMClass=org.nibmg.oraraksha\n",
+                        Path::new(&appimage).display()
+                    );
+                    let _ = fs::write(apps_dir.join("org.nibmg.oraraksha.desktop"), desktop);
                 }
             }
         }

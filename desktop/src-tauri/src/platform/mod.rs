@@ -27,6 +27,7 @@ pub trait PlatformOps: Send + Sync {
     fn backup_database(&self, app: &AppHandle, root: &Path, dest: &Path) -> Result<String, String>;
     fn bootstrap(&self, app: &AppHandle) -> Result<String, String>;
     fn status_flags(&self) -> (bool, bool);
+    fn pre_init(&self) {}
     fn on_setup(&self, _app: &AppHandle) {}
     fn on_exit(&self, app: &AppHandle);
 }
