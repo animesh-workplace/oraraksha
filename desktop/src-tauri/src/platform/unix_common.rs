@@ -29,6 +29,7 @@ pub fn augmented_path(root: &Path) -> String {
     parts.join(":")
 }
 
+#[allow(dead_code)]
 pub fn podman_socket_path() -> PathBuf {
     env::var_os("XDG_RUNTIME_DIR")
         .filter(|s| !s.is_empty())
@@ -45,6 +46,7 @@ pub fn host_command(bin: &str) -> Command {
     cmd
 }
 
+#[allow(dead_code)]
 pub fn cmd_ok(bin: &str, args: &[&str], path_env: &str) -> bool {
     host_command(bin)
         .args(args)
@@ -56,6 +58,7 @@ pub fn cmd_ok(bin: &str, args: &[&str], path_env: &str) -> bool {
         .unwrap_or(false)
 }
 
+#[allow(dead_code)]
 pub fn detect_unix_runtime(path_env: &str) -> Option<&'static str> {
     if cmd_ok("docker", &["info"], path_env) {
         Some("docker")
@@ -68,6 +71,7 @@ pub fn detect_unix_runtime(path_env: &str) -> Option<&'static str> {
     }
 }
 
+#[allow(dead_code)]
 pub fn stop_unix_containers(app: &AppHandle, os_tag: &str) {
     let Ok(root) = oraraksha_home(app) else { return };
     let path_env = augmented_path(&root);
@@ -97,17 +101,20 @@ pub fn stop_unix_containers(app: &AppHandle, os_tag: &str) {
     let _ = cmd.status();
 }
 
-pub fn resolve_rclone_bin(app: &AppHandle, path_env: &str) -> String {
+pub fn resolve_bundled_bin(app: &AppHandle, name: &str) -> String {
     if let Ok(res_dir) = app.path().resource_dir() {
-        for rel in ["bin/rclone", "rclone"] {
+        for rel in [format!("bin/{name}"), name.to_string()] {
             let p = res_dir.join(rel);
             if p.is_file() {
                 return p.to_string_lossy().to_string();
             }
         }
     }
-    let _ = path_env;
-    "rclone".to_string()
+    name.to_string()
+}
+
+pub fn resolve_rclone_bin(app: &AppHandle, _path_env: &str) -> String {
+    resolve_bundled_bin(app, "rclone")
 }
 
 pub fn free_gb_for_path(path: &Path) -> u64 {
@@ -157,6 +164,7 @@ pub fn backup_database(app: &AppHandle, root: &Path, dest: &Path) -> Result<Stri
     Ok(dest.to_string_lossy().to_string())
 }
 
+#[allow(dead_code)]
 pub fn bootstrap_containers<FInstall, FStartPodman, FIds>(
     app: &AppHandle,
     is_linux: bool,
@@ -166,7 +174,7 @@ pub fn bootstrap_containers<FInstall, FStartPodman, FIds>(
 ) -> Result<String, String>
 where
     FInstall: FnOnce(&AppHandle, &Path, &str) -> Result<(), String>,
-    FStartPodman: FnOnce(&AppHandle, &str),
+    FStartPodman: FnOnce(&AppHandle, &str) -> Result<(), String>,
     FIds: FnOnce(&str, &Path) -> (String, String),
 {
     emit_step(app, 1, "active", "Checking access key...");
@@ -207,7 +215,10 @@ where
     emit_step(app, 1, "done", format!("Container runtime ready ({runtime})"));
 
     if runtime == "podman" {
-        start_podman_fn(app, &path_env);
+        if let Err(e) = start_podman_fn(app, &path_env) {
+            emit_step(app, 2, "error", &e);
+            return Err(e);
+        }
     }
     emit_step(app, 2, "done", "Container engine ready");
     let mut cfg = load_config(app);

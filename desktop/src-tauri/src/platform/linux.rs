@@ -1,107 +1,68 @@
 use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::Stdio;
-use std::thread;
-use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
-use crate::{emit_log, emit_step, licensing, run_streaming, DriveInfo};
+use crate::{
+    emit_log, emit_step, ensure_install_subdirs, http_health_ok, licensing, load_config,
+    oraraksha_home, port_from_env, run_streaming, save_config, spawn_license_refresh, DriveInfo,
+};
 
 use super::{unix_common, PlatformOps};
 
-const PIXI_VERSION: &str = "v0.41.4";
-const PODMAN_PIXI_TOML: &str = r#"[workspace]
-name = "oraraksha-podman"
-channels = ["conda-forge"]
-platforms = ["linux-64"]
-
-[dependencies]
-podman = "*"
-crun = "*"
-conmon = "*"
-fuse-overlayfs = "*"
-slirp4netns = "*"
-netavark = "*"
-docker-compose = "*"
-"#;
-
-fn install_pixi_podman(app: &AppHandle, root: &Path, path_env: &str) -> Result<(), String> {
-    emit_step(app, 1, "active", "Docker/Podman not found — installing Podman via Pixi (one-time)...");
-    let bin_dir = root.join("bin");
-    let env_dir = root.join("podman-env");
-    fs::create_dir_all(&bin_dir).map_err(|e| e.to_string())?;
-    fs::create_dir_all(&env_dir).map_err(|e| e.to_string())?;
-
-    let pixi_bin = bin_dir.join("pixi");
-    if !pixi_bin.is_file() {
-        let url = format!(
-            "https://github.com/prefix-dev/pixi/releases/download/{PIXI_VERSION}/pixi-x86_64-unknown-linux-musl.tar.gz"
-        );
-        emit_log(app, format!("Downloading Pixi {PIXI_VERSION}..."));
-        let dl_cmd = format!(
-            "curl -fsSL '{url}' | tar -xz -C '{}' pixi",
-            bin_dir.display()
-        );
-        let mut c = unix_common::host_command("sh");
-        c.args(["-c", &dl_cmd]).env("PATH", path_env);
-        run_streaming(app, c).map_err(|e| format!("Failed to download Pixi for Podman install: {e}"))?;
-        let mut perms = fs::metadata(&pixi_bin).map_err(|e| e.to_string())?.permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(&pixi_bin, perms).map_err(|e| e.to_string())?;
+fn pick_free_port(preferred: u16, fallback: u16) -> u16 {
+    if TcpStream::connect(format!("127.0.0.1:{preferred}")).is_err()
+        && TcpListener::bind(("127.0.0.1", preferred)).is_ok()
+    {
+        return preferred;
     }
-
-    let manifest = env_dir.join("pixi.toml");
-    fs::write(&manifest, PODMAN_PIXI_TOML).map_err(|e| e.to_string())?;
-
-    let mut install = unix_common::host_command(pixi_bin.to_str().unwrap_or("pixi"));
-    install
-        .args(["install", "--manifest-path", manifest.to_str().unwrap_or("pixi.toml")])
-        .env("PATH", path_env);
-    run_streaming(app, install).map_err(|e| format!("Failed to install Podman via Pixi: {e}"))?;
-
-    let env_bin = env_dir.join(".pixi/envs/default/bin");
-    for tool in ["podman", "docker-compose"] {
-        let src = env_bin.join(tool);
-        let dst = bin_dir.join(tool);
-        if src.is_file() && !dst.exists() {
-            let _ = std::os::unix::fs::symlink(&src, &dst);
-        }
+    if TcpStream::connect(format!("127.0.0.1:{fallback}")).is_err()
+        && TcpListener::bind(("127.0.0.1", fallback)).is_ok()
+    {
+        return fallback;
     }
-    emit_log(app, "Podman + Compose installed via Pixi.");
-    Ok(())
+    TcpListener::bind(("127.0.0.1", 0))
+        .and_then(|l| l.local_addr())
+        .map(|a| a.port())
+        .unwrap_or(fallback)
 }
 
-fn ensure_podman_socket(app: &AppHandle, path_env: &str) {
-    emit_step(app, 2, "active", "Starting rootless Podman socket...");
-    let _ = unix_common::host_command("systemctl")
-        .args(["--user", "start", "podman.socket"])
-        .env("PATH", path_env)
-        .status();
+fn ensure_app_extracted(app: &AppHandle, root: &Path) -> Result<(), String> {
+    let app_dir = root.join("app");
+    let tag = option_env!("ORARAKSHA_TAG")
+        .filter(|s| !s.is_empty())
+        .unwrap_or("dev");
+    let ver_file = app_dir.join(".version");
+    let current = fs::read_to_string(&ver_file).unwrap_or_default();
+    if current.trim() == tag && app_dir.join("oraraksha-linux-start.sh").is_file() {
+        return Ok(());
+    }
 
-    let sock = unix_common::podman_socket_path();
-    if sock.exists() {
-        return;
-    }
-    if let Some(parent) = sock.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let uri = format!("unix://{}", sock.display());
-    if unix_common::host_command("podman")
-        .args(["system", "service", "--time=0", &uri])
-        .env("PATH", path_env)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .is_ok()
-    {
-        for _ in 0..25 {
-            if sock.exists() {
-                break;
-            }
-            thread::sleep(Duration::from_millis(200));
-        }
-    }
+    let res_dir = app.path().resource_dir().map_err(|e| e.to_string())?;
+    let tarball = ["bin/oraraksha-app.tar.gz", "oraraksha-app.tar.gz"]
+        .into_iter()
+        .map(|rel| res_dir.join(rel))
+        .find(|p| p.is_file())
+        .ok_or_else(|| {
+            format!(
+                "Bundled app archive not found under '{}'.",
+                res_dir.display()
+            )
+        })?;
+
+    emit_log(app, format!("Extracting OraRaksha app bundle ({tag})..."));
+    fs::create_dir_all(&app_dir).map_err(|e| e.to_string())?;
+    let mut cmd = unix_common::host_command("tar");
+    cmd.args([
+        "-xzf",
+        tarball.to_str().unwrap_or("oraraksha-app.tar.gz"),
+        "-C",
+        app_dir.to_str().unwrap_or("app"),
+    ]);
+    run_streaming(app, cmd).map_err(|e| format!("Failed to extract app bundle: {e}"))?;
+    fs::write(&ver_file, tag).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 pub struct LinuxPlatform;
@@ -202,21 +163,91 @@ impl PlatformOps for LinuxPlatform {
     }
 
     fn bootstrap(&self, app: &AppHandle) -> Result<String, String> {
-        unix_common::bootstrap_containers(
-            app,
-            true,
-            install_pixi_podman,
-            ensure_podman_socket,
-            |runtime, root| {
-                if runtime == "podman" {
-                    ("0".to_string(), "0".to_string())
-                } else if let Ok(meta) = fs::metadata(root) {
-                    (meta.uid().to_string(), meta.gid().to_string())
-                } else {
-                    ("1000".to_string(), "1000".to_string())
+        emit_step(app, 1, "active", "Checking access key...");
+        let lic = match licensing::ensure() {
+            Ok(l) => l,
+            Err(e) => {
+                emit_step(app, 1, "error", &e);
+                return Err(e);
+            }
+        };
+        let root = oraraksha_home(app)?;
+        ensure_install_subdirs(&root)?;
+        if let Err(e) = licensing::write_backend_lease(&root, &lic.stored) {
+            emit_log(app, format!("Warning: could not persist backend lease: {e}"));
+        }
+        emit_step(app, 1, "done", "Access key verified");
+
+        emit_step(app, 2, "active", "Preparing OraRaksha runtime...");
+        if let Err(e) = ensure_app_extracted(app, &root) {
+            emit_step(app, 2, "error", &e);
+            return Err(e);
+        }
+        let pixi_bin = unix_common::resolve_bundled_bin(app, "pixi");
+        let bun_bin = unix_common::resolve_bundled_bin(app, "bun");
+        let path_env = unix_common::augmented_path(&root);
+        let rclone_bin = unix_common::resolve_rclone_bin(app, &path_env);
+        emit_step(app, 2, "done", "OraRaksha runtime ready");
+
+        emit_step(app, 3, "active", "Verifying access key and mounting reference data...");
+        match &lic.credentials {
+            Some(c) => {
+                if let Err(e) = licensing::unix_install_creds(c) {
+                    emit_step(app, 3, "error", &e);
+                    return Err(e);
                 }
-            },
-        )
+            }
+            None => emit_log(app, "Offline: using previously issued bucket credentials if still valid."),
+        }
+        let res_dir = match licensing::unix_mount(&rclone_bin, false) {
+            Ok(mp) => mp,
+            Err(e) if lic.offline => {
+                emit_log(app, format!("Reference data not mounted while offline: {e}"));
+                licensing::unix_mount_point()
+            }
+            Err(e) => {
+                let msg = format!("Could not mount reference data: {e}");
+                emit_step(app, 3, "error", &msg);
+                return Err(msg);
+            }
+        };
+        emit_step(app, 3, "done", "Reference data mounted (read-only)");
+        spawn_license_refresh(app.clone(), root.clone());
+
+        emit_step(app, 4, "active", "Starting OraRaksha services...");
+        let web_port = pick_free_port(port_from_env("STANDALONE_PORT", 8003), 18003);
+        let api_port = pick_free_port(port_from_env("STANDALONE_API_PORT", 8004), 18004);
+        let redis_port = pick_free_port(6379, 16379);
+        let start_script = root.join("app/oraraksha-linux-start.sh");
+        let mut cmd = unix_common::host_command("bash");
+        cmd.args([
+            start_script.to_str().unwrap_or("oraraksha-linux-start.sh"),
+            root.to_str().unwrap_or("."),
+            res_dir.to_str().unwrap_or("resources"),
+            &web_port.to_string(),
+            &api_port.to_string(),
+            &redis_port.to_string(),
+            &bun_bin,
+            &pixi_bin,
+        ]);
+        if let Err(e) = run_streaming(app, cmd) {
+            let msg = format!("Failed to start OraRaksha services: {e}");
+            emit_step(app, 4, "error", &msg);
+            return Err(msg);
+        }
+        if !http_health_ok(&format!("127.0.0.1:{api_port}"), "/api/health") {
+            let msg = format!("OraRaksha API did not respond on 127.0.0.1:{api_port}/api/health.");
+            emit_step(app, 4, "error", &msg);
+            return Err(msg);
+        }
+        let mut cfg = load_config(app);
+        if !cfg.install_completed {
+            cfg.install_completed = true;
+            let _ = save_config(app, &cfg);
+        }
+        emit_step(app, 4, "done", "OraRaksha services running");
+        emit_step(app, 5, "done", "OraRaksha is ready");
+        Ok(format!("http://127.0.0.1:{web_port}"))
     }
 
     fn status_flags(&self) -> (bool, bool) {
@@ -239,7 +270,17 @@ impl PlatformOps for LinuxPlatform {
     }
 
     fn on_exit(&self, app: &AppHandle) {
-        unix_common::stop_unix_containers(app, "linux");
+        if let Ok(root) = oraraksha_home(app) {
+            let stop_script = root.join("app/oraraksha-linux-stop.sh");
+            if stop_script.is_file() {
+                let _ = unix_common::host_command("bash")
+                    .args([
+                        stop_script.to_str().unwrap_or("oraraksha-linux-stop.sh"),
+                        root.to_str().unwrap_or("."),
+                    ])
+                    .status();
+            }
+        }
         licensing::unix_unmount();
     }
 }
