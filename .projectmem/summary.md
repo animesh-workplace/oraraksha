@@ -37,7 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Lowered minimum install free-space requirement from 70 GB to 10 GB across all OSes and set rclone VFS CACHE_MAX to 10G since reference genomes are streamed read-only from RustFS.
 
 ## Notes
-- Commit 216a48c: fix(backend): add shared workflow-core src to pytest pythonpath (files: backend/pyproject.toml)
 - Commit 18441ea: fix(ci): resolve backend setuptools flat-layout/lint/mypy and switch smoke S3 to rustfs (files: backend/app/api/admin.py,backend/app/api/jobs.py,backend/app/api/projects.py,backend/app/api/viewer.py,backend/app/config.py,backend/app/db/models.py)
 - Commit a54053f: chore(desktop): bump version to 0.4.0 and regenerate OS icons (files: desktop/package.json,desktop/src-tauri/Cargo.toml,desktop/src-tauri/icons/128x128.png,desktop/src-tauri/icons/128x128@2x.png,desktop/src-tauri/icons/32x32.png,desktop/src-tauri/icons/64x64.png)
 - Commit a6eb115: fix(docker): wire oraraksha-workflow-core via PYTHONPATH in api and wsl images (files: deploy/desktop/Dockerfile.wsl,deploy/desktop/oraraksha-start.sh,deploy/standalone/Dockerfile.api,desktop/src-tauri/Cargo.lock,desktop/src-tauri/src/platform/windows.rs)
@@ -47,6 +46,7 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit d99e452: fix: audit remediation (WS auth, pixi core, WSL paths, run/upload hardening) and Linux pixi podman fallback (files: .env.example,README.md,backend/app/api/admin.py,backend/app/api/auth.py,backend/app/api/jobs.py,backend/app/api/projects.py)
 - Commit 15eceae: feat: parallel somatic+germline workflow, AVX PairHMM fix, unified PDF with logos, and desktop/UI polish (files: backend/app/services/runner.py,desktop/src-tauri/src/main.rs,desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/src/platform/mod.rs,desktop/src-tauri/tauri.conf....
 - New feature: feat: parallel somatic+germline workflow, AVX PairHMM fix, unified PDF with logos, and desktop/UI polish [backend/app/services/runner.py]
+- Commit 68e9ae1: fix(workflow,ui,desktop): constrain prefix wildcard, animate file drawers, and harden open_file_location (files: desktop/src-tauri/src/main.rs,desktop/src-tauri/src/platform/linux.rs,frontend/app/assets/css/main.css,frontend/app/pages/projects/[id]/index.vue,workflow/Snakefile)
 
 ## Key files
 - `desktop/src-tauri/src/main.rs`
@@ -66,8 +66,8 @@ Replace this placeholder with a concise description of what this project does, w
 - `deploy/standalone/compose.dev.yml`
 - `desktop/src-tauri/capabilities/default.json`
 - `frontend/nuxt.config.ts`
-- `main.rs`
 - `frontend/app/pages/projects/[id]/index.vue`
+- `main.rs`
 - `oraraksha-start.sh`
 
 ## Open questions

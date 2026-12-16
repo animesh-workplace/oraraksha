@@ -110,14 +110,14 @@ if ANALYSIS_MODE in ("somatic_paired", "somatic_tumoronly"):
         shell:
             """
             set -euo pipefail
-            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('annotation', '{wildcards.prefix}', 'annovar_annotate_germline', 'running')"
+            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('germline_annotation', '{wildcards.prefix}', 'annovar_annotate_germline', 'running')"
             mkdir -p "$(dirname "{output.ann_vcf}")"
             bcftools annotate -x INFO/AC,INFO/AF,INFO/AN -O v -o "{params.a_in}" "{input.vcf}"
             perl "{params.table_pl}" "{params.a_in}" "{params.humandb}" -buildver "{params.build}" \
                 -out "{params.out_prefix}" -protocol "{params.protocol}" -operation "{params.op}" \
                 -nastring . -vcfinput -polish -remove -thread {threads}
             rm -f "{params.a_in}"
-            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('annotation', '{wildcards.prefix}', 'annovar_annotate_germline', 'completed')"
+            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('germline_annotation', '{wildcards.prefix}', 'annovar_annotate_germline', 'completed')"
             """
 
     rule filter_and_csv_germline:

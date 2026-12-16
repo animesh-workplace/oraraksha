@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from oraraksha_workflow_core.progress_hook import stage_for_rule
 from oraraksha_workflow_core.samplesheet import FASTQ_EXT, detect_pairs, pair_sample_id
 
 from app.config import settings
@@ -236,6 +237,40 @@ def build_workflow_dag(
         {"from": "annotation", "to": "report"},
         {"from": "qc", "to": "report"},
     ]
+    if analysis_mode in ("somatic_paired", "somatic_tumoronly"):
+        nodes.extend(
+            [
+                {
+                    "id": "germline_calling",
+                    "stage": "germline_calling",
+                    "label": "HaplotypeCaller (Germline)",
+                    "tool": "GATK4 + BCFtools",
+                    "lane": "germline_branch",
+                    "col": 3,
+                    "item_unit": calling_unit,
+                    "total_items": calling_total,
+                    "expected_outputs": ["variants/*.germline.calling.vcf.gz"],
+                },
+                {
+                    "id": "germline_annotation",
+                    "stage": "germline_annotation",
+                    "label": "Germline ANNOVAR",
+                    "tool": "ANNOVAR + Python",
+                    "lane": "germline_branch",
+                    "col": 4,
+                    "item_unit": calling_unit,
+                    "total_items": calling_total,
+                    "expected_outputs": ["annovar/*_germline_exonic_splicing_rare.csv"],
+                },
+            ]
+        )
+        edges.extend(
+            [
+                {"from": "alignment", "to": "germline_calling"},
+                {"from": "germline_calling", "to": "germline_annotation"},
+                {"from": "germline_annotation", "to": "report"},
+            ]
+        )
     return {"nodes": nodes, "edges": edges}
 
 
@@ -456,7 +491,9 @@ def _stage_outputs_on_disk(project_dir: str) -> dict[str, list[str]]:
         "alignment": [],
         "qc": [],
         "calling": [],
+        "germline_calling": [],
         "annotation": [],
+        "germline_annotation": [],
         "report": [],
     }
     if not pdir.is_dir():
@@ -485,7 +522,12 @@ def _stage_outputs_on_disk(project_dir: str) -> dict[str, list[str]]:
                     continue
                 if fn.lower().endswith(exts):
                     rel = os.path.relpath(os.path.join(root, fn), project_dir).replace(os.sep, "/")
-                    out[stage_key].append(rel)
+                    target_key = stage_key
+                    if stage_key == "calling" and ".germline." in fn:
+                        target_key = "germline_calling"
+                    elif stage_key == "annotation" and "_germline_" in fn:
+                        target_key = "germline_annotation"
+                    out[target_key].append(rel)
     return out
 
 
@@ -500,6 +542,14 @@ def compute_workflow_state(
     if manifest and "dag" in manifest:
         dag = manifest["dag"]
         counts = manifest.get("counts", {"fastqs": 0, "samples": 0, "patients": 0})
+        node_ids = {n["id"] for n in dag.get("nodes", [])}
+        if analysis_mode in ("somatic_paired", "somatic_tumoronly") and "germline_calling" not in node_ids:
+            dag = build_workflow_dag(
+                analysis_mode,
+                int(counts.get("fastqs", 0)),
+                int(counts.get("samples", 0)),
+                int(counts.get("patients", 0)),
+            )
     else:
         fqs = [f for f in os.listdir(project_dir) if f.lower().endswith(FASTQ_EXT)] if os.path.isdir(project_dir) else []
         n_fq = len(fqs)
@@ -521,10 +571,11 @@ def compute_workflow_state(
         ts = getattr(ev, "created_at", None)
         ts_iso = ts.isoformat() if ts else ""
 
+        resolved_stage = stage_for_rule(rule, stage) if rule else stage
         if rule == "patient_pdf":
             node_id = "report"
-        elif stage in item_states:
-            node_id = stage
+        elif resolved_stage in item_states:
+            node_id = resolved_stage
         else:
             continue
 
