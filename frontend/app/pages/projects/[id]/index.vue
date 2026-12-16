@@ -13,6 +13,8 @@ interface WorkflowState {
   analysis_mode: string
   status: string
   retention_policy: string
+  started_at?: string | null
+  finished_at?: string | null
   counts: { fastqs: number; samples: number; patients: number }
   nodes: DagNode[]
   edges: DagEdge[]
@@ -130,23 +132,44 @@ watch(
   { immediate: true },
 )
 
+function parseUtcMs(iso?: string | null): number {
+  if (!iso) return NaN
+  const trimmed = iso.trim()
+  if (!trimmed) return NaN
+  const normalized = /(Z|[+-]\d{2}:?\d{2})$/i.test(trimmed) ? trimmed : `${trimmed}Z`
+  return Date.parse(normalized)
+}
+
 const totalDurationLabel = computed(() => {
-  const nodes = wfState.value?.nodes || []
-  const starts = nodes
-    .map((n) => (n.started_at ? Date.parse(n.started_at) : NaN))
+  const wf = wfState.value
+  const nodes = wf?.nodes || []
+  const runStart = parseUtcMs(wf?.started_at)
+  const nodeStarts = nodes
+    .map((n) => parseUtcMs(n.started_at))
     .filter((t) => Number.isFinite(t))
-  if (!starts.length) return null
-  const minStart = Math.min(...starts)
+  const minStart = Number.isFinite(runStart)
+    ? runStart
+    : nodeStarts.length
+      ? Math.min(...nodeStarts)
+      : NaN
+  if (!Number.isFinite(minStart)) return null
+
   const isActive = project.value?.status === 'running' || project.value?.status === 'queued'
   let endMs: number
   if (isActive) {
     endMs = nowTick.value
   } else {
-    const finishes = nodes
-      .map((n) => (n.finished_at ? Date.parse(n.finished_at) : NaN))
+    const runFinish = parseUtcMs(wf?.finished_at)
+    const nodeFinishes = nodes
+      .map((n) => parseUtcMs(n.finished_at))
       .filter((t) => Number.isFinite(t))
-    if (!finishes.length) return null
-    endMs = Math.max(...finishes)
+    if (Number.isFinite(runFinish)) {
+      endMs = runFinish
+    } else if (nodeFinishes.length) {
+      endMs = Math.max(...nodeFinishes)
+    } else {
+      return null
+    }
   }
   const sec = Math.max(0, Math.floor((endMs - minStart) / 1000))
   const h = Math.floor(sec / 3600)
@@ -449,6 +472,7 @@ async function stopRun() {
 
 async function rerun(mode: 'fresh' | 'resume') {
   busyAction.value = true
+  nowTick.value = Date.now()
   try {
     await apiFetch(`/projects/${projectId.value}/start`, {
       method: 'POST',
@@ -570,7 +594,7 @@ function onEsc(e: KeyboardEvent) {
           Stop Run
         </UButton>
         <UButton
-          v-else
+          v-else-if="project?.status !== 'finished' && project?.status !== 'completed'"
           size="sm"
           icon="i-lucide-rotate-cw"
           class="h-9 px-3.5 rounded-[10px] text-[13px] btn-primary-pro btn-press-bounce"

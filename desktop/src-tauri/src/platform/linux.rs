@@ -269,11 +269,28 @@ impl PlatformOps for LinuxPlatform {
             std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
         }
         if Path::new("/usr/share/glib-2.0/schemas/gschemas.compiled").is_file() {
-            std::env::remove_var("GSETTINGS_SCHEMA_DIR");
+            std::env::set_var("GSETTINGS_SCHEMA_DIR", "/usr/share/glib-2.0/schemas");
         }
     }
 
     fn on_setup(&self, app: &AppHandle) {
+        if let Some(settings) = gtk::Settings::default() {
+            use gtk::prelude::ObjectExt;
+            let layout = unix_common::host_command("gsettings")
+                .args(["get", "org.gnome.desktop.wm.preferences", "button-layout"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| {
+                    String::from_utf8_lossy(&o.stdout)
+                        .trim()
+                        .trim_matches('\'')
+                        .to_string()
+                })
+                .filter(|s| !s.is_empty() && s != "appmenu:close" && s != "menu:close")
+                .unwrap_or_else(|| ":minimize,maximize,close".to_string());
+            settings.set_property("gtk-decoration-layout", &layout);
+        }
         if let (Some(w), Some(icon)) = (app.get_webview_window("main"), app.default_window_icon()) {
             let _ = w.set_icon(icon.clone());
         }

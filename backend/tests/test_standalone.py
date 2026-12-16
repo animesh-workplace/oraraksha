@@ -166,3 +166,52 @@ def test_project_stats_clinician_charts(tmp_path):
     assert stats["variants"]["clinsig"]["germline"][1] == 1
     assert set(stats["variants"]["oncoprint"]["genes"]) == {"TP53", "PIK3CA", "BRCA2"}
     assert len(stats["variants"]["oncoprint"]["cells"]) == 3
+
+
+def test_workflow_state_error_and_resume_chain(tmp_path):
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    from app.services.standalone import build_workflow_dag, compute_workflow_state
+
+    pdir = tmp_path / "proj"
+    pdir.mkdir()
+    dag = build_workflow_dag("germline", 2, 1, 1)
+    (pdir / "standalone_manifest.json").write_text(
+        __import__("json").dumps({"dag": dag, "counts": {"fastqs": 2, "samples": 1, "patients": 1}}),
+        encoding="utf-8",
+    )
+
+    t0 = datetime(2026, 12, 16, 10, 0, 0)  # naive UTC (as returned by SQLite)
+    events_run1 = [
+        SimpleNamespace(job_run_id=1, rule_name="fastqc_raw", stage="fastqc", sample_id="S1_R1", state="completed", created_at=t0),
+        SimpleNamespace(job_run_id=1, rule_name="fastqc_raw", stage="fastqc", sample_id="S1_R2", state="completed", created_at=t0),
+        SimpleNamespace(job_run_id=1, rule_name="trimmomatic", stage="trimming", sample_id="S1", state="completed", created_at=t0),
+        SimpleNamespace(job_run_id=1, rule_name="bwa_mem", stage="alignment", sample_id="S1", state="running", created_at=t0),
+    ]
+
+    # On pipeline error, completed nodes stay completed; running/unreached nodes become failed with no spinner.
+    err_state = compute_workflow_state(
+        str(pdir), "germline", "error", "keep_final_and_bams", events_run1, active_run_id=1, run_started_at=t0
+    )
+    assert err_state["started_at"].endswith("+00:00")
+    by_id = {n["id"]: n for n in err_state["nodes"]}
+    assert by_id["fastqc"]["status"] == "completed"
+    assert by_id["trimming"]["status"] == "completed"
+    assert by_id["alignment"]["status"] == "failed"
+    assert by_id["alignment"]["processing_count"] == 0
+    assert by_id["report"]["status"] == "failed"
+
+    # On resume (active_run_id=2), completed items from run 1 stay completed; run 1 running/error items reset to queued
+    # until run 2 picks them up.
+    events_run2 = events_run1 + [
+        SimpleNamespace(job_run_id=2, rule_name="bwa_mem", stage="alignment", sample_id="S1", state="running", created_at=t0),
+    ]
+    res_state = compute_workflow_state(
+        str(pdir), "germline", "running", "keep_final_and_bams", events_run2, active_run_id=2, run_started_at=t0
+    )
+    by_id_res = {n["id"]: n for n in res_state["nodes"]}
+    assert by_id_res["fastqc"]["status"] == "completed"
+    assert by_id_res["trimming"]["status"] == "completed"
+    assert by_id_res["alignment"]["status"] == "running"
+    assert by_id_res["report"]["status"] == "queued"

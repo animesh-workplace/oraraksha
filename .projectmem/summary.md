@@ -37,9 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Linux desktop app now uses a native zero-root Pixi runtime (oraraksha-linux-start.sh / oraraksha-linux-stop.sh + bundled oraraksha-app.tar.gz, pixi, bun, rclone) instead of Docker/Podman containers, eliminating uidmap/newuidmap, policy.json, AppArmor, and pkexec fuse.conf issues across Linux...
 
 ## Notes
-- AppImage linuxdeploy/strip corrupts loose static-pie musl pixi binaries placed in desktop/src-tauri/bin/ (causing exit 139 SIGSEGV). Packed pixi inside oraraksha-app.tar.gz (bin/pixi) so it extracts untouched into ~/OraRaksha/app/bin/pixi.
-- Commit 09db93e: fix(linux): pack pixi inside app tarball to avoid AppImage strip corruption (files: .github/workflows/desktop-build-reusable.yml,deploy/desktop/oraraksha-linux-start.sh,desktop/src-tauri/src/platform/linux.rs)
-- AppImage runtime sets PYTHONHOME and PYTHONPATH pointing to /tmp/.mount_.../usr, crashing uv/Python builds during pixi install (init_fs_encoding). Scrubbed PYTHONHOME/PYTHONPATH/APPDIR/APPIMAGE/OWD in unix_common::host_command() and oraraksha-linux-start.sh, and added -v to pixi install so...
 - Audited AppRun + linuxdeploy-plugin-gtk.sh inside the AppImage: also injects PERLLIB, GSETTINGS_SCHEMA_DIR, GI_TYPELIB_PATH, GIO_MODULE_DIR, GTK_*, GDK_PIXBUF_MODULE_FILE, QT_PLUGIN_PATH, GST_PLUGIN_SYSTEM_PATH. Scrubbed all of them in unix_common::host_command() and oraraksha-linux-start.sh.
 - Commit e1d1abd: fix(linux): scrub AppImage PYTHONHOME/PERLLIB/GTK env and stream pixi logs (files: deploy/desktop/oraraksha-linux-start.sh,desktop/src-tauri/src/platform/unix_common.rs)
 - Commit 55e1cd4: fix(linux): export ALLOWED_ORIGINS as JSON array for pydantic-settings (files: deploy/desktop/oraraksha-linux-start.sh)
@@ -47,6 +44,9 @@ Replace this placeholder with a concise description of what this project does, w
 - Fixed Ubuntu 20.04 WebKitGTK crash (Could not create GBM EGL display: EGL_NOT_INITIALIZED) by setting WEBKIT_DISABLE_DMABUF_RENDERER=1 in LinuxPlatform::pre_init(), and fixed Ubuntu 24.04 Wayland AppImage dock icon by installing org.nibmg.oraraksha.png + org.nibmg.oraraksha.desktop with...
 - Commit c936d5a: fix(linux): disable WebKit DMABUF on legacy Mesa and register AppImage Wayland icon (files: desktop/src-tauri/src/main.rs,desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/src/platform/mod.rs)
 - Scoped WEBKIT_DISABLE_DMABUF_RENDERER=1 in LinuxPlatform::pre_init() to legacy Ubuntu (18.04/20.04) so modern Linux keeps GPU WebKit compositing. Removed AppImage GSETTINGS_SCHEMA_DIR when host schemas exist so Ubuntu 24.04 shows minimize/maximize/close titlebar buttons. Disabled DAG node...
+- Commit 7bf0de6: fix(linux,ui): scope WebKit DMABUF disable to legacy Ubuntu, restore titlebar buttons, and optimize DAG (files: desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/tauri.linux.conf.json,frontend/app/assets/css/main.css,frontend/app/components/WorkflowLinkerGraph.vue)
+- Fixed Ubuntu 24.04 AppImage missing minimize/maximize titlebar buttons: pre_init now sets GSETTINGS_SCHEMA_DIR=/usr/share/glib-2.0/schemas (instead of unsetting it, which allowed XDG_DATA_DIRS APPDIR schemas to win) and on_setup sets gtk-decoration-layout on gtk::Settings::default() from host...
+- Fixed UTC timestamp parsing for SQLite naive datetimes in My Analysis table and results elapsed timer, added table pagination, hid Resume button on completed runs, marked non-completed DAG nodes failed on error without spinner, and preserved completed stages across resume runs via...
 
 ## Key files
 - `desktop/src-tauri/src/main.rs`
@@ -57,13 +57,13 @@ Replace this placeholder with a concise description of what this project does, w
 - `desktop/src-tauri/Cargo.lock`
 - `desktop/src-tauri/src/licensing.rs`
 - `deploy/standalone/compose.yml`
+- `desktop/package.json`
 - `desktop/src-tauri/Cargo.toml`
 - `desktop/ui/index.html`
-- `desktop/package.json`
 - `deploy/desktop/oraraksha-start.sh`
+- `desktop/src-tauri/src/platform/linux.rs`
 - `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
-- `desktop/src-tauri/src/platform/linux.rs`
 - `deploy/standalone/compose.dev.yml`
 - `desktop/src-tauri/capabilities/default.json`
 - `frontend/app/pages/projects/[id]/index.vue`

@@ -17,6 +17,12 @@ const projects = ref<ProjectSummary[]>([])
 const loading = ref(true)
 const search = ref('')
 const deletingId = ref<number | null>(null)
+const page = ref(1)
+const pageSize = ref(10)
+
+watch([search, pageSize], () => {
+  page.value = 1
+})
 
 async function loadProjects() {
   loading.value = true
@@ -40,6 +46,23 @@ const filtered = computed(() => {
       p.analysis_mode.toLowerCase().includes(q) ||
       p.status.toLowerCase().includes(q),
   )
+})
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)))
+
+const currentPage = computed(() => Math.min(page.value, totalPages.value))
+
+const paginated = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return filtered.value.slice(start, start + pageSize.value)
+})
+
+const pageNumbers = computed(() => {
+  const total = totalPages.value
+  const cur = currentPage.value
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
+  const pages = new Set<number>([1, total, cur - 1, cur, cur + 1].filter((n) => n >= 1 && n <= total))
+  return Array.from(pages).sort((a, b) => a - b)
 })
 
 async function deleteProject(id: number) {
@@ -107,9 +130,17 @@ function statusMeta(st: string) {
   }
 }
 
+function parseUtcDate(iso: string): Date {
+  const trimmed = (iso || '').trim()
+  const normalized = /(Z|[+-]\d{2}:?\d{2})$/i.test(trimmed) ? trimmed : `${trimmed}Z`
+  return new Date(normalized)
+}
+
 function formatDate(iso: string) {
   try {
-    return new Date(iso).toLocaleString(undefined, {
+    const dt = parseUtcDate(iso)
+    if (Number.isNaN(dt.getTime())) return iso
+    return dt.toLocaleString(undefined, {
       month: 'short',
       day: 'numeric',
       hour: '2-digit',
@@ -176,7 +207,7 @@ function formatDate(iso: string) {
           </thead>
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
             <tr
-              v-for="p in filtered"
+              v-for="p in paginated"
               :key="p.id"
               class="group hover:bg-indigo-50/35 dark:hover:bg-slate-800/50 transition-colors"
             >
@@ -276,6 +307,64 @@ function formatDate(iso: string) {
             </tr>
           </tbody>
         </table>
+
+        <!-- Pagination Footer -->
+        <div
+          v-if="filtered.length > 0"
+          class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/75 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 px-6 py-3 text-xs text-slate-600 dark:text-slate-400"
+        >
+          <div class="flex items-center gap-3">
+            <span>
+              Showing
+              <span class="font-semibold text-slate-800 dark:text-slate-200">{{ (currentPage - 1) * pageSize + 1 }}</span>–<span class="font-semibold text-slate-800 dark:text-slate-200">{{ Math.min(currentPage * pageSize, filtered.length) }}</span>
+              of
+              <span class="font-semibold text-slate-800 dark:text-slate-200">{{ filtered.length }}</span>
+            </span>
+            <label class="inline-flex items-center gap-1.5">
+              <span>Rows:</span>
+              <select
+                v-model.number="pageSize"
+                class="rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+              >
+                <option :value="10">10</option>
+                <option :value="25">25</option>
+                <option :value="50">50</option>
+              </select>
+            </label>
+          </div>
+          <div v-if="totalPages > 1" class="inline-flex items-center gap-1">
+            <UButton
+              size="xs"
+              variant="outline"
+              color="neutral"
+              icon="i-lucide-chevron-left"
+              :disabled="currentPage <= 1"
+              @click="page = Math.max(1, currentPage - 1)"
+            />
+            <template v-for="(n, idx) in pageNumbers" :key="n">
+              <span
+                v-if="idx > 0 && n - pageNumbers[idx - 1]! > 1"
+                class="px-1 text-slate-400"
+              >…</span>
+              <UButton
+                size="xs"
+                :variant="n === currentPage ? 'solid' : 'ghost'"
+                :color="n === currentPage ? 'primary' : 'neutral'"
+                @click="page = n"
+              >
+                {{ n }}
+              </UButton>
+            </template>
+            <UButton
+              size="xs"
+              variant="outline"
+              color="neutral"
+              icon="i-lucide-chevron-right"
+              :disabled="currentPage >= totalPages"
+              @click="page = Math.min(totalPages, currentPage + 1)"
+            />
+          </div>
+        </div>
       </div>
     </div>
   </div>

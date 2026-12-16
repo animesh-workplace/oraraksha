@@ -17,7 +17,7 @@ from app.db.session import SessionLocal
 from app.services.events import event_bus
 from app.services.runners import select_runner
 from app.services.runners.base import pid_matches_project
-from app.services.standalone import apply_retention_policy, compute_workflow_state
+from app.services.standalone import apply_retention_policy, compute_workflow_state, load_run_chain_events
 from app.services.storage import BUSY_STATES, reset_project_outputs
 
 logger = logging.getLogger(__name__)
@@ -50,15 +50,17 @@ def _record_event(
         db.refresh(ev)
         wf_state = None
         if proj is not None:
-            all_events = (
-                db.query(JobEvent).filter(JobEvent.job_run_id == job_run_id).order_by(JobEvent.id.asc()).all()
-            )
+            run_obj = db.get(JobRun, job_run_id)
+            all_events = load_run_chain_events(db, project_id, run_obj)
             wf_state = compute_workflow_state(
                 project_dir=proj.directory,
                 analysis_mode=proj.analysis_mode,
                 project_status=proj.status,
                 retention_policy=proj.retention_policy,
                 events=all_events,
+                active_run_id=job_run_id,
+                run_started_at=run_obj.started_at if run_obj else None,
+                run_finished_at=run_obj.finished_at if run_obj else None,
             )
         payload = {
             "type": "event",

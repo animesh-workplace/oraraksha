@@ -13,12 +13,12 @@ from sqlalchemy.orm import Session
 from app.api.projects import get_owned_project
 from app.auth.deps import CurrentUserDep, DbDep, authenticate_websocket
 from app.config import settings
-from app.db.models import JobEvent, JobRun, Project
+from app.db.models import JobRun, Project
 from app.schemas.job import JobEventOut, JobRunSummary, StartJobRequest
 from app.services.events import event_bus
 from app.services.license_gate import enforce as enforce_license
 from app.services.runner import enqueue_project_pipeline, request_stop_project
-from app.services.standalone import compute_workflow_state
+from app.services.standalone import compute_workflow_state, load_run_chain_events
 from app.services.storage import BUSY_STATES, project_has_fastqs, samplesheet_status
 
 router = APIRouter(prefix="/projects/{pid}", tags=["jobs"])
@@ -160,19 +160,16 @@ def _load_snapshot_from_db(db: Session, pid: int) -> dict | None:
         .scalars()
         .first()
     )
-    events: list[JobEvent] = []
-    if latest_run is not None:
-        events = list(
-            db.execute(select(JobEvent).where(JobEvent.job_run_id == latest_run.id).order_by(JobEvent.id.asc()))
-            .scalars()
-            .all()
-        )
+    events = load_run_chain_events(db, proj.id, latest_run)
     wf_state = compute_workflow_state(
         project_dir=proj.directory,
         analysis_mode=proj.analysis_mode,
         project_status=proj.status,
         retention_policy=proj.retention_policy,
         events=events,
+        active_run_id=latest_run.id if latest_run else None,
+        run_started_at=latest_run.started_at if latest_run else None,
+        run_finished_at=latest_run.finished_at if latest_run else None,
     )
     log_path = Path(proj.directory) / "pipeline.log"
     recent_logs = (

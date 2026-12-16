@@ -9,10 +9,11 @@ from sqlalchemy import select
 
 from app.api.projects import get_owned_project
 from app.auth.deps import CurrentUserDep, DbDep
-from app.db.models import JobEvent, JobRun
+from app.db.models import JobRun
 from app.services.standalone import (
     compute_project_stats,
     compute_workflow_state,
+    load_run_chain_events,
     sample_sheet_template,
     verify_and_stage_inputs,
 )
@@ -66,21 +67,16 @@ def get_workflow_state(pid: int, principal: CurrentUserDep, db: DbDep) -> dict:
         .scalars()
         .first()
     )
-    events: list[JobEvent] = []
-    if latest_run is not None:
-        events = list(
-            db.execute(
-                select(JobEvent).where(JobEvent.job_run_id == latest_run.id).order_by(JobEvent.id.asc())
-            )
-            .scalars()
-            .all()
-        )
+    events = load_run_chain_events(db, proj.id, latest_run)
     return compute_workflow_state(
         project_dir=proj.directory,
         analysis_mode=proj.analysis_mode,
         project_status=proj.status,
         retention_policy=proj.retention_policy,
         events=events,
+        active_run_id=latest_run.id if latest_run else None,
+        run_started_at=latest_run.started_at if latest_run else None,
+        run_finished_at=latest_run.finished_at if latest_run else None,
     )
 
 
@@ -92,21 +88,16 @@ def get_project_stats(pid: int, principal: CurrentUserDep, db: DbDep) -> dict:
         .scalars()
         .first()
     )
-    events: list[JobEvent] = []
-    if latest_run is not None:
-        events = list(
-            db.execute(
-                select(JobEvent).where(JobEvent.job_run_id == latest_run.id).order_by(JobEvent.id.asc())
-            )
-            .scalars()
-            .all()
-        )
+    events = load_run_chain_events(db, proj.id, latest_run)
     wf_state = compute_workflow_state(
         project_dir=proj.directory,
         analysis_mode=proj.analysis_mode,
         project_status=proj.status,
         retention_policy=proj.retention_policy,
         events=events,
+        active_run_id=latest_run.id if latest_run else None,
+        run_started_at=latest_run.started_at if latest_run else None,
+        run_finished_at=latest_run.finished_at if latest_run else None,
     )
     return compute_project_stats(proj.directory, wf_state)
 

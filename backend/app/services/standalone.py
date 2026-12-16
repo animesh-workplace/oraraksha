@@ -9,13 +9,15 @@ import re
 import shutil
 import zipfile
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from oraraksha_workflow_core.progress_hook import stage_for_rule
 from oraraksha_workflow_core.report_pdf import _parse_mapinsights
 from oraraksha_workflow_core.samplesheet import FASTQ_EXT, detect_pairs, pair_sample_id
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 REQUIRED_COLUMNS = ("patient_id", "sample_name", "sample_type", "fastq_path")
 MANIFEST_NAME = "standalone_manifest.json"
@@ -531,12 +533,60 @@ def _stage_outputs_on_disk(project_dir: str) -> dict[str, list[str]]:
     return out
 
 
+def _iso_utc(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.isoformat()
+
+
+def load_run_chain_events(db: Session, project_id: int, latest_run: Any) -> list[Any]:
+    """Load events for the current run, or from the latest fresh run through latest_run when resuming."""
+    from app.db.models import JobEvent, JobRun
+
+    if latest_run is None:
+        return []
+    if getattr(latest_run, "snakemake_mode", "fresh") != "resume":
+        return list(
+            db.execute(select(JobEvent).where(JobEvent.job_run_id == latest_run.id).order_by(JobEvent.id.asc()))
+            .scalars()
+            .all()
+        )
+    runs = list(
+        db.execute(
+            select(JobRun)
+            .where(JobRun.project_id == project_id, JobRun.id <= latest_run.id)
+            .order_by(JobRun.id.desc())
+        )
+        .scalars()
+        .all()
+    )
+    chain_ids: list[int] = []
+    for r in runs:
+        chain_ids.append(r.id)
+        if r.snakemake_mode != "resume":
+            break
+    return list(
+        db.execute(
+            select(JobEvent)
+            .where(JobEvent.job_run_id.in_(chain_ids))
+            .order_by(JobEvent.job_run_id.asc(), JobEvent.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+
+
 def compute_workflow_state(
     project_dir: str,
     analysis_mode: str,
     project_status: str,
     retention_policy: str,
     events: list[Any],
+    active_run_id: int | None = None,
+    run_started_at: datetime | None = None,
+    run_finished_at: datetime | None = None,
 ) -> dict[str, Any]:
     manifest = load_manifest(project_dir)
     if manifest and "dag" in manifest:
@@ -569,7 +619,7 @@ def compute_workflow_state(
         sample = (getattr(ev, "sample_id", "") or "project").strip()
         state = (getattr(ev, "state", "") or "").strip()
         ts = getattr(ev, "created_at", None)
-        ts_iso = ts.isoformat() if ts else ""
+        ts_iso = _iso_utc(ts) or ""
 
         resolved_stage = stage_for_rule(rule, stage) if rule else stage
         if rule == "patient_pdf":
@@ -581,6 +631,12 @@ def compute_workflow_state(
 
         if rule == "snakemake":
             continue
+
+        ev_run_id = getattr(ev, "job_run_id", None)
+        if active_run_id is not None and ev_run_id is not None and ev_run_id != active_run_id:
+            # On resume, carry forward only completed items from earlier runs in the chain.
+            if state not in ("completed", "finished"):
+                continue
 
         item_states[node_id][sample] = state
         if state == "running" and node_id not in stage_started:
@@ -594,7 +650,12 @@ def compute_workflow_state(
         nid = node["id"]
         total = int(node["total_items"])
         if nid == "inputs":
-            status = "completed" if total > 0 else "queued"
+            if total > 0:
+                status = "completed"
+            elif project_status in ("error", "failed"):
+                status = "failed"
+            else:
+                status = "queued"
             processing = 0
             processed = total
             failed = 0
@@ -606,15 +667,18 @@ def compute_workflow_state(
             failed = sum(1 for s in imap.values() if s in ("error", "failed"))
             if project_status == "finished" and total > 0 and processed == 0 and disk_outputs.get(nid):
                 processed = total
-            if failed > 0:
+            is_completed = (total > 0 and processed >= total) or (
+                project_status == "finished" and nid == "report" and bool(disk_outputs["report"])
+            )
+            if is_completed:
+                status = "completed"
+            elif project_status in ("error", "failed"):
+                status = "failed"
+                processing = 0
+            elif failed > 0:
                 status = "failed"
             elif processing > 0:
                 status = "running"
-            elif total > 0 and processed >= total:
-                status = "completed"
-            elif project_status == "finished" and nid == "report" and disk_outputs["report"]:
-                status = "completed"
-                processed = total
             else:
                 status = "queued"
             items = [{"id": k, "state": v} for k, v in sorted(imap.items())]
@@ -637,6 +701,8 @@ def compute_workflow_state(
         "analysis_mode": analysis_mode,
         "status": project_status,
         "retention_policy": retention_policy,
+        "started_at": _iso_utc(run_started_at),
+        "finished_at": _iso_utc(run_finished_at),
         "counts": counts,
         "nodes": enriched_nodes,
         "edges": dag["edges"],
