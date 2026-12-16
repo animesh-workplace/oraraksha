@@ -3,6 +3,7 @@ import os
 
 
 rule fastqc:
+    priority: 100
     input:
         lambda wc: FASTQC_MAP[wc.fq_prefix],
     output:
@@ -21,6 +22,7 @@ rule fastqc:
 
 
 rule multiqc:
+    priority: 90
     input:
         expand(os.path.join(PROJECT_DIR, "fastqc", "{fq_prefix}_fastqc.zip"), fq_prefix=sorted(FASTQC_MAP.keys())),
     output:
@@ -38,6 +40,7 @@ rule multiqc:
 
 
 rule trim_pe:
+    priority: 80
     input:
         r1=lambda wc: PAIRED_SAMPLES[wc.sample][0],
         r2=lambda wc: PAIRED_SAMPLES[wc.sample][1],

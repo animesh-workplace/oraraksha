@@ -17,6 +17,7 @@ def _parallel_germline_bai(wc):
 if ANALYSIS_MODE == "germline":
 
     rule germline_calling:
+        priority: 50
         input:
             bam=os.path.join(PROJECT_DIR, "bams", "{prefix}.sorted.bam"),
             bai=os.path.join(PROJECT_DIR, "bams", "{prefix}.sorted.bam.bai"),
@@ -52,6 +53,7 @@ if ANALYSIS_MODE == "germline":
 elif ANALYSIS_MODE in ("somatic_paired", "somatic_tumoronly"):
 
     rule germline_calling_parallel:
+        priority: 50
         input:
             bam=_parallel_germline_bam,
             bai=_parallel_germline_bai,

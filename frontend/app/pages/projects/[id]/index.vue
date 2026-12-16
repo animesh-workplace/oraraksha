@@ -481,6 +481,20 @@ const formattedTotalStorage = computed(() => {
   return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`
 })
 
+function formatAnalysisMode(mode?: string): string {
+  if (mode === 'somatic_paired') return 'Somatic Paired'
+  if (mode === 'somatic_tumoronly') return 'Somatic Tumor-Only'
+  if (mode === 'germline') return 'Germline'
+  return (mode || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+function formatRetentionPolicy(policy?: string): string {
+  if (policy === 'keep_all') return 'Keep All Files'
+  if (policy === 'keep_final_and_bams') return 'Keep Final & BAMs'
+  if (policy === 'final_only') return 'Final Outputs Only'
+  return (policy || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
 function statusColor(st?: string): 'neutral' | 'info' | 'success' | 'error' | 'warning' {
   if (st === 'running') return 'info'
   if (st === 'finished' || st === 'completed') return 'success'
@@ -519,19 +533,22 @@ function onEsc(e: KeyboardEvent) {
             aria-label="Live stream status"
           />
         </div>
-        <div v-if="wfState" class="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-500">
-          <span>{{ wfState.analysis_mode }}</span>
-          <span>&middot;</span>
-          <span>{{ wfState.counts.fastqs }} FASTQs</span>
-          <span>&middot;</span>
-          <span>{{ wfState.counts.samples }} Samples</span>
-          <span>&middot;</span>
-          <span>{{ wfState.counts.patients }} Patients</span>
-          <span>&middot;</span>
-          <span>Retention: {{ wfState.retention_policy }}</span>
+        <div v-if="wfState" class="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+          <span class="inline-flex items-center gap-1 rounded-md bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 font-medium text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60">
+            {{ formatAnalysisMode(wfState.analysis_mode) }}
+          </span>
+          <span class="inline-flex items-center gap-1.5 rounded-md bg-slate-100 dark:bg-slate-800/80 px-2 py-0.5 font-medium text-slate-700 dark:text-slate-300">
+            <span>{{ wfState.counts.fastqs }} {{ wfState.counts.fastqs === 1 ? 'FASTQ' : 'FASTQs' }}</span>
+            <span class="text-slate-400">&middot;</span>
+            <span>{{ wfState.counts.samples }} {{ wfState.counts.samples === 1 ? 'Sample' : 'Samples' }}</span>
+            <span class="text-slate-400">&middot;</span>
+            <span>{{ wfState.counts.patients }} {{ wfState.counts.patients === 1 ? 'Patient' : 'Patients' }}</span>
+          </span>
+          <span class="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-800/80 px-2 py-0.5 font-medium text-slate-700 dark:text-slate-300">
+            Retention: {{ formatRetentionPolicy(wfState.retention_policy) }}
+          </span>
           <template v-if="totalDurationLabel">
-            <span>&middot;</span>
-            <span class="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300 font-semibold">
+            <span class="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-800/80 px-2 py-0.5 font-semibold text-slate-800 dark:text-slate-200">
               <UIcon name="i-lucide-clock" class="h-3.5 w-3.5 text-indigo-500" />
               {{ project?.status === 'running' || project?.status === 'queued' ? 'Elapsed' : 'Duration' }}: {{ totalDurationLabel }}
             </span>
