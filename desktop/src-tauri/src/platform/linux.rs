@@ -1,7 +1,7 @@
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -43,7 +43,7 @@ fn install_pixi_podman(app: &AppHandle, root: &Path, path_env: &str) -> Result<(
             "curl -fsSL '{url}' | tar -xz -C '{}' pixi",
             bin_dir.display()
         );
-        let mut c = Command::new("sh");
+        let mut c = unix_common::host_command("sh");
         c.args(["-c", &dl_cmd]).env("PATH", path_env);
         run_streaming(app, c).map_err(|e| format!("Failed to download Pixi for Podman install: {e}"))?;
         let mut perms = fs::metadata(&pixi_bin).map_err(|e| e.to_string())?.permissions();
@@ -54,7 +54,7 @@ fn install_pixi_podman(app: &AppHandle, root: &Path, path_env: &str) -> Result<(
     let manifest = env_dir.join("pixi.toml");
     fs::write(&manifest, PODMAN_PIXI_TOML).map_err(|e| e.to_string())?;
 
-    let mut install = Command::new(&pixi_bin);
+    let mut install = unix_common::host_command(pixi_bin.to_str().unwrap_or("pixi"));
     install
         .args(["install", "--manifest-path", manifest.to_str().unwrap_or("pixi.toml")])
         .env("PATH", path_env);
@@ -74,7 +74,7 @@ fn install_pixi_podman(app: &AppHandle, root: &Path, path_env: &str) -> Result<(
 
 fn ensure_podman_socket(app: &AppHandle, path_env: &str) {
     emit_step(app, 2, "active", "Starting rootless Podman socket...");
-    let _ = Command::new("systemctl")
+    let _ = unix_common::host_command("systemctl")
         .args(["--user", "start", "podman.socket"])
         .env("PATH", path_env)
         .status();
@@ -87,7 +87,7 @@ fn ensure_podman_socket(app: &AppHandle, path_env: &str) {
         let _ = fs::create_dir_all(parent);
     }
     let uri = format!("unix://{}", sock.display());
-    if Command::new("podman")
+    if unix_common::host_command("podman")
         .args(["system", "service", "--time=0", &uri])
         .env("PATH", path_env)
         .stdout(Stdio::null())
@@ -135,9 +135,7 @@ impl PlatformOps for LinuxPlatform {
                 .replace('#', "%23")
                 .replace('?', "%3F");
             let file_uri = format!("file://{encoded}");
-            let dbus_ok = Command::new("dbus-send")
-                .env_remove("LD_LIBRARY_PATH")
-                .env_remove("LD_PRELOAD")
+            let dbus_ok = unix_common::host_command("dbus-send")
                 .args([
                     "--session",
                     "--print-reply",
@@ -166,10 +164,8 @@ impl PlatformOps for LinuxPlatform {
             ("nemo", None),
             ("pcmanfm", None),
         ] {
-            let mut cmd = Command::new(fm);
-            cmd.env_remove("LD_LIBRARY_PATH")
-                .env_remove("LD_PRELOAD")
-                .stdout(Stdio::null())
+            let mut cmd = unix_common::host_command(fm);
+            cmd.stdout(Stdio::null())
                 .stderr(Stdio::null());
             if let Some(flag) = select_flag {
                 if target.exists() {
@@ -184,9 +180,7 @@ impl PlatformOps for LinuxPlatform {
                 return Ok(());
             }
         }
-        Command::new("xdg-open")
-            .env_remove("LD_LIBRARY_PATH")
-            .env_remove("LD_PRELOAD")
+        unix_common::host_command("xdg-open")
             .arg(existing_dir)
             .spawn()
             .map_err(|e| format!("Failed to open '{}' with xdg-open: {e}", existing_dir.display()))?;

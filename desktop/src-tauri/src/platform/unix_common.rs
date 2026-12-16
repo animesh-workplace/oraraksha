@@ -37,8 +37,16 @@ pub fn podman_socket_path() -> PathBuf {
         .join("podman/podman.sock")
 }
 
+/// Build a `Command` for a host binary with `LD_LIBRARY_PATH` scrubbed so
+/// AppImage-bundled libraries do not break host binaries like `curl` or `podman`.
+pub fn host_command(bin: &str) -> Command {
+    let mut cmd = Command::new(bin);
+    cmd.env_remove("LD_LIBRARY_PATH").env_remove("LD_PRELOAD");
+    cmd
+}
+
 pub fn cmd_ok(bin: &str, args: &[&str], path_env: &str) -> bool {
-    Command::new(bin)
+    host_command(bin)
         .args(args)
         .env("PATH", path_env)
         .stdout(Stdio::null())
@@ -72,7 +80,7 @@ pub fn stop_unix_containers(app: &AppHandle, os_tag: &str) {
     let data_dir = root.join("data");
     let res_dir = licensing::unix_mount_point();
     let host_home = dirs::home_dir().unwrap_or_else(|| root.clone());
-    let mut cmd = Command::new(runtime);
+    let mut cmd = host_command(runtime);
     cmd.args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "down", "--remove-orphans", "-t", "2"])
         .env("PATH", &path_env)
         .env("ORARAKSHA_OS", os_tag)
@@ -113,7 +121,7 @@ pub fn free_gb_for_path(path: &Path) -> u64 {
             }
         }
     }
-    let out = Command::new("df")
+    let out = host_command("df")
         .args(["-BG", "--output=avail", probe.to_str().unwrap_or("/")])
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
@@ -258,7 +266,7 @@ where
         .filter(|s| !s.is_empty())
         .unwrap_or("latest");
     let (container_uid, container_gid) = uid_gid_fn(runtime, &root);
-    let mut up = Command::new(runtime);
+    let mut up = host_command(runtime);
     up.args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "up", "-d"])
         .env("PATH", &path_env)
         .env("ORARAKSHA_OS", os_tag)

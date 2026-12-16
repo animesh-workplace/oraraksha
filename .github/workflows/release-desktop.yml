@@ -29,15 +29,45 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      release_body: ${{ steps.notes.outputs.body }}
     steps:
-      - name: Ensure pre-release exists
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Generate changelog & ensure pre-release exists
+        id: notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
           TITLE: "OraRaksha ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
         run: |
+          PREV_TAG=$(git tag --sort=-creatordate | grep -v "^${TAG}$" | head -n 1 || true)
+          if [ -n "$PREV_TAG" ]; then
+            CHANGES=$(git log --no-merges --pretty=format:"- %s" "${PREV_TAG}..${TAG}" | head -n 25)
+          else
+            CHANGES=$(git log --no-merges -n 10 --pretty=format:"- %s" "${TAG}")
+          fi
+          if [ -z "$CHANGES" ]; then
+            CHANGES="- Pre-release build for \`${TAG}\`."
+          fi
+          {
+            echo "**Pre-release** (\`${TAG}\`)"
+            echo ""
+            echo "### What's Changed"
+            echo "$CHANGES"
+            echo ""
+            echo "---"
+            echo "_Requires a valid access key. Reference data is mounted read-only via rclone._"
+          } > /tmp/release_notes.md
+          {
+            echo "body<<EOF_NOTES"
+            cat /tmp/release_notes.md
+            echo "EOF_NOTES"
+          } >> "$GITHUB_OUTPUT"
           gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
-            gh release create "$TAG" --repo "${{ github.repository }}" --prerelease --title "$TITLE" --notes "OraRaksha desktop pre-release build. Requires an access key and mounts reference data read-only from the configured bucket."
+            gh release create "$TAG" --repo "${{ github.repository }}" --prerelease --title "$TITLE" --notes-file /tmp/release_notes.md
 
   build-wsl-rootfs:
     needs: [prepare-release]
@@ -72,7 +102,7 @@ jobs:
       oraraksha_license_pubkey: ${{ vars.ORARAKSHA_LICENSE_PUBKEY }}
       tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
       release_name: "OraRaksha ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
-      release_body: "OraRaksha desktop pre-release build. Requires an access key and mounts reference data read-only from the configured bucket."
+      release_body: ${{ needs.prepare-release.outputs.release_body }}
       prerelease: true
 
   build-linux:
@@ -88,7 +118,7 @@ jobs:
       oraraksha_license_pubkey: ${{ vars.ORARAKSHA_LICENSE_PUBKEY }}
       tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
       release_name: "OraRaksha ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
-      release_body: "OraRaksha desktop pre-release build. Requires an access key and mounts reference data read-only from the configured bucket."
+      release_body: ${{ needs.prepare-release.outputs.release_body }}
       prerelease: true
 
   # Wired into the reusable build workflow, switched off by default until Windows & Linux are verified.
@@ -106,5 +136,5 @@ jobs:
       oraraksha_license_pubkey: ${{ vars.ORARAKSHA_LICENSE_PUBKEY }}
       tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
       release_name: "OraRaksha ${{ github.ref_type == 'tag' && github.ref_name || format('build {0}', github.run_number) }}"
-      release_body: "OraRaksha desktop pre-release build. Requires an access key and mounts reference data read-only from the configured bucket."
+      release_body: ${{ needs.prepare-release.outputs.release_body }}
       prerelease: true
