@@ -7,10 +7,11 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, RunEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 mod licensing;
@@ -655,10 +656,35 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building OraRaksha desktop");
 
-    app.run(|app_handle, event| {
-        if let RunEvent::Exit = event {
-            platform::current().on_exit(app_handle);
+    static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
+    static EXIT_CLEANED: AtomicBool = AtomicBool::new(false);
+
+    app.run(|app_handle, event| match event {
+        RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::CloseRequested { api, .. },
+            ..
+        } if label == "main" => {
+            api.prevent_close();
+            if let Some(w) = app_handle.get_webview_window(&label) {
+                let _ = w.hide();
+            }
+            if !SHUTTING_DOWN.swap(true, Ordering::SeqCst) {
+                let handle = app_handle.clone();
+                thread::spawn(move || {
+                    if !EXIT_CLEANED.swap(true, Ordering::SeqCst) {
+                        platform::current().on_exit(&handle);
+                    }
+                    handle.exit(0);
+                });
+            }
         }
+        RunEvent::Exit => {
+            if !EXIT_CLEANED.swap(true, Ordering::SeqCst) {
+                platform::current().on_exit(app_handle);
+            }
+        }
+        _ => {}
     });
 }
 

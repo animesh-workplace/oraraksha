@@ -81,6 +81,93 @@ const logsPopupWidth = ref(540)
 const filesPopupHeight = ref(480)
 const filesPopupWidth = ref(340)
 
+interface SystemResources {
+  cpu_pct: number
+  cpu_cores: number
+  mem_used_gb: number
+  mem_total_gb: number
+  mem_pct: number
+}
+const sysResources = ref<SystemResources | null>(null)
+let resTimer: ReturnType<typeof setInterval> | null = null
+
+async function fetchResources() {
+  try {
+    sysResources.value = await apiFetch<SystemResources>('/system/resources')
+  } catch {
+    // Non-fatal: keep last reading if endpoint is temporarily busy
+  }
+}
+
+watch(logsDrawerOpen, (open) => {
+  if (resTimer) {
+    clearInterval(resTimer)
+    resTimer = null
+  }
+  if (open) {
+    fetchResources()
+    resTimer = setInterval(fetchResources, 3000)
+  }
+})
+
+const nowTick = ref(Date.now())
+let clockTimer: ReturnType<typeof setInterval> | null = null
+
+watch(
+  () => project.value?.status,
+  (st) => {
+    if (clockTimer) {
+      clearInterval(clockTimer)
+      clockTimer = null
+    }
+    if (st === 'running' || st === 'queued') {
+      nowTick.value = Date.now()
+      clockTimer = setInterval(() => {
+        nowTick.value = Date.now()
+      }, 1000)
+    }
+  },
+  { immediate: true },
+)
+
+const totalDurationLabel = computed(() => {
+  const nodes = wfState.value?.nodes || []
+  const starts = nodes
+    .map((n) => (n.started_at ? Date.parse(n.started_at) : NaN))
+    .filter((t) => Number.isFinite(t))
+  if (!starts.length) return null
+  const minStart = Math.min(...starts)
+  const isActive = project.value?.status === 'running' || project.value?.status === 'queued'
+  let endMs: number
+  if (isActive) {
+    endMs = nowTick.value
+  } else {
+    const finishes = nodes
+      .map((n) => (n.finished_at ? Date.parse(n.finished_at) : NaN))
+      .filter((t) => Number.isFinite(t))
+    if (!finishes.length) return null
+    endMs = Math.max(...finishes)
+  }
+  const sec = Math.max(0, Math.floor((endMs - minStart) / 1000))
+  const h = Math.floor(sec / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  const s = sec % 60
+  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`
+  if (m > 0) return `${m}m ${String(s).padStart(2, '0')}s`
+  return `${s}s`
+})
+
+onUnmounted(() => {
+  if (resTimer) {
+    clearInterval(resTimer)
+    resTimer = null
+  }
+  if (clockTimer) {
+    clearInterval(clockTimer)
+    clockTimer = null
+  }
+})
+
 let activeResize: {
   target: 'logs' | 'files'
   axis: 'h' | 'w' | 'both'
@@ -442,6 +529,13 @@ function onEsc(e: KeyboardEvent) {
           <span>{{ wfState.counts.patients }} Patients</span>
           <span>&middot;</span>
           <span>Retention: {{ wfState.retention_policy }}</span>
+          <template v-if="totalDurationLabel">
+            <span>&middot;</span>
+            <span class="inline-flex items-center gap-1 text-slate-700 dark:text-slate-300 font-semibold">
+              <UIcon name="i-lucide-clock" class="h-3.5 w-3.5 text-indigo-500" />
+              {{ project?.status === 'running' || project?.status === 'queued' ? 'Elapsed' : 'Duration' }}: {{ totalDurationLabel }}
+            </span>
+          </template>
         </div>
       </div>
 
@@ -664,11 +758,59 @@ function onEsc(e: KeyboardEvent) {
                 <UIcon name="i-lucide-terminal" class="h-4 w-4 text-emerald-500 shrink-0" />
                 <span class="text-xs font-semibold text-slate-900 dark:text-white">Snakemake Logs</span>
               </div>
-              <div class="flex items-center gap-1">
-                <UButton size="xs" variant="ghost" color="neutral" @click="autoScroll = !autoScroll" class="btn-press-bounce">
-                  Auto: {{ autoScroll ? 'On' : 'Off' }}
-                </UButton>
+              <div class="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  role="switch"
+                  :aria-checked="autoScroll"
+                  @click="autoScroll = !autoScroll"
+                  class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer select-none"
+                  title="Toggle automatic log scrolling"
+                >
+                  <span>Auto-scroll</span>
+                  <span
+                    class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors duration-200"
+                    :class="autoScroll ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'"
+                  >
+                    <span
+                      class="inline-block h-3 w-3 rounded-full bg-white shadow-sm transition-transform duration-200"
+                      :class="autoScroll ? 'translate-x-3.5' : 'translate-x-0.5'"
+                    />
+                  </span>
+                </button>
                 <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-x" @click="logsDrawerOpen = false" class="btn-press-bounce" />
+              </div>
+            </div>
+
+            <!-- Live CPU & Memory strip above Snakemake logs -->
+            <div class="shrink-0 flex flex-wrap items-center justify-between gap-3 px-3.5 py-1.5 bg-slate-900 text-slate-300 border-b border-slate-800 font-mono text-[11px]">
+              <div class="flex items-center gap-2 min-w-0">
+                <UIcon name="i-lucide-cpu" class="h-3.5 w-3.5 text-sky-400 shrink-0" />
+                <span>CPU</span>
+                <div class="w-16 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    class="h-full rounded-full transition-all duration-300"
+                    :class="(sysResources?.cpu_pct || 0) >= 90 ? 'bg-rose-500' : (sysResources?.cpu_pct || 0) >= 70 ? 'bg-amber-400' : 'bg-emerald-400'"
+                    :style="{ width: `${Math.min(100, sysResources?.cpu_pct || 0)}%` }"
+                  />
+                </div>
+                <span class="text-slate-100">{{ sysResources ? `${sysResources.cpu_pct.toFixed(1)}%` : '--' }}</span>
+                <span v-if="sysResources" class="text-slate-500">({{ sysResources.cpu_cores }}c)</span>
+              </div>
+              <div class="flex items-center gap-2 min-w-0">
+                <UIcon name="i-lucide-memory-stick" class="h-3.5 w-3.5 text-indigo-400 shrink-0" />
+                <span>RAM</span>
+                <div class="w-16 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    class="h-full rounded-full transition-all duration-300"
+                    :class="(sysResources?.mem_pct || 0) >= 90 ? 'bg-rose-500' : (sysResources?.mem_pct || 0) >= 70 ? 'bg-amber-400' : 'bg-indigo-400'"
+                    :style="{ width: `${Math.min(100, sysResources?.mem_pct || 0)}%` }"
+                  />
+                </div>
+                <span class="text-slate-100">
+                  {{ sysResources && sysResources.mem_total_gb > 0 ? `${sysResources.mem_used_gb.toFixed(1)}/${sysResources.mem_total_gb.toFixed(1)} GB` : '--' }}
+                </span>
+                <span v-if="sysResources && sysResources.mem_total_gb > 0" class="text-slate-500">({{ sysResources.mem_pct.toFixed(0) }}%)</span>
               </div>
             </div>
 

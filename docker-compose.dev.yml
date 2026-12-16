@@ -16,7 +16,7 @@ services:
         exec /app/workflow/.pixi/envs/default/bin/uvicorn app.main:app
         --host 0.0.0.0 --port 8000 --reload --reload-dir /app/backend
     env_file:
-      - path: .env.admin
+      - path: .env
         required: false
     environment:
       API_PREFIX: /api
