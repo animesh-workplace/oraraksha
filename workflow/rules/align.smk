@@ -3,6 +3,7 @@ import os
 
 
 rule bwa_align:
+    priority: 70
     input:
         r1p=os.path.join(PROJECT_DIR, "trimmed", "{sample}_R1_paired.fastq.gz"),
         r2p=os.path.join(PROJECT_DIR, "trimmed", "{sample}_R2_paired.fastq.gz"),
@@ -27,6 +28,7 @@ rule bwa_align:
 
 
 rule mapinsights_qc:
+    priority: 60
     input:
         bam=os.path.join(PROJECT_DIR, "bams", "{sample}.sorted.bam"),
         bai=os.path.join(PROJECT_DIR, "bams", "{sample}.sorted.bam.bai"),

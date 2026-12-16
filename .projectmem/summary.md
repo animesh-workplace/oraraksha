@@ -37,8 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Lowered minimum install free-space requirement from 70 GB to 10 GB across all OSes and set rclone VFS CACHE_MAX to 10G since reference genomes are streamed read-only from RustFS.
 
 ## Notes
-- Commit a6eb115: fix(docker): wire oraraksha-workflow-core via PYTHONPATH in api and wsl images (files: deploy/desktop/Dockerfile.wsl,deploy/desktop/oraraksha-start.sh,deploy/standalone/Dockerfile.api,desktop/src-tauri/Cargo.lock,desktop/src-tauri/src/platform/windows.rs)
-- Commit 669dc13: chore(desktop): lower minimum disk requirement to 10 GB and set rclone cache max to 10G (files: desktop/src-tauri/src/licensing.rs,desktop/src-tauri/src/main.rs,desktop/ui/index.html)
 - Commit cdc159e: fix(desktop): ignore empty ORARAKSHA_LICENSE_PUBKEY in local builds (files: desktop/src-tauri/src/licensing.rs)
 - Commit ee75b52: fix(desktop): isolate desktop Compose project/containers and add nginx sync script (files: deploy/desktop/compose.yml,desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/src/platform/macos.rs,desktop/src-tauri/src/platform/unix_common.rs,docker/nginx/host-nginx-snippet.conf...
 - Commit d99e452: fix: audit remediation (WS auth, pixi core, WSL paths, run/upload hardening) and Linux pixi podman fallback (files: .env.example,README.md,backend/app/api/admin.py,backend/app/api/auth.py,backend/app/api/jobs.py,backend/app/api/projects.py)
@@ -47,6 +45,8 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit 68e9ae1: fix(workflow,ui,desktop): constrain prefix wildcard, animate file drawers, and harden open_file_location (files: desktop/src-tauri/src/main.rs,desktop/src-tauri/src/platform/linux.rs,frontend/app/assets/css/main.css,frontend/app/pages/projects/[id]/index.vue,workflow/Snakefile)
 - Commit 712106d: perf(docker),fix(dag): halve core image with pixi.lock and add parallel germline DAG nodes (files: .dockerignore,backend/app/services/standalone.py,deploy/standalone/Dockerfile.api,frontend/app/components/WorkflowLinkerGraph.vue,packages/oraraksha-workflow-core/src/oraraksha_workf...
 - Commit 3150631: fix(windows): include workflow-core on PYTHONPATH and extract app/workflow on WSL2 upgrade (files: deploy/desktop/oraraksha-start.sh,desktop/src-tauri/src/platform/windows.rs)
+- New feature: feat(ui,desktop): add live CPU/RAM + duration, auto-scroll switch, async close, and repo cleanup [backend/app/api/system.py]
+- Commit 115e550: feat(ui,desktop): add live CPU/RAM + duration, auto-scroll switch, async close, and repo cleanup (files: CHANGES_SUMMARY.md,CLAUDE.md,backend/app/api/system.py,deploy/LICENSE_SERVER_SETUP.md,deploy/WINDOWS_QUEUED_DEBUG.md,deploy/setup-license-server.sh)
 
 ## Key files
 - `desktop/src-tauri/src/main.rs`
@@ -56,8 +56,8 @@ Replace this placeholder with a concise description of what this project does, w
 - `deploy/desktop/compose.yml`
 - `desktop/src-tauri/Cargo.lock`
 - `deploy/standalone/compose.yml`
-- `desktop/src-tauri/Cargo.toml`
 - `desktop/ui/index.html`
+- `desktop/src-tauri/Cargo.toml`
 - `desktop/package.json`
 - `deploy/desktop/oraraksha-start.sh`
 - `desktop/src-tauri/src/licensing.rs`
@@ -65,8 +65,8 @@ Replace this placeholder with a concise description of what this project does, w
 - `frontend/app/layouts/default.vue`
 - `deploy/standalone/compose.dev.yml`
 - `desktop/src-tauri/capabilities/default.json`
-- `frontend/nuxt.config.ts`
 - `frontend/app/pages/projects/[id]/index.vue`
+- `frontend/nuxt.config.ts`
 - `main.rs`
 - `oraraksha-start.sh`
 

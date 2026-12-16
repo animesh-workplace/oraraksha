@@ -87,7 +87,7 @@ def _check_fastq_file(path_str: str) -> tuple[bool, str, float]:
 
 def validate_bed_bytes(raw: bytes | None, filename: str | None) -> tuple[bool, str, int]:
     if not raw:
-        return True, "No target BED uploaded (whole-genome / untargeted mode)", 0
+        return True, "Using internal default target BED", 0
     if filename and not filename.lower().endswith(".bed"):
         return False, "Target file must have .bed extension", 0
     text = raw.decode("utf-8", errors="replace").lstrip("\ufeff")

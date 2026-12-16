@@ -8,6 +8,7 @@ _SOMATIC_PAIRED_FILTER = config["filters"]["somatic_paired"]
 if ANALYSIS_MODE == "somatic_tumoronly":
 
     rule mutect2_tumoronly:
+        priority: 50
         input:
             bam=os.path.join(PROJECT_DIR, "bams", "{prefix}.sorted.bam"),
             bai=os.path.join(PROJECT_DIR, "bams", "{prefix}.sorted.bam.bai"),
@@ -42,6 +43,7 @@ if ANALYSIS_MODE == "somatic_tumoronly":
 elif ANALYSIS_MODE == "somatic_paired":
 
     rule mutect2_paired:
+        priority: 50
         input:
             tbam=lambda wc: os.path.join(PROJECT_DIR, "bams", f"{SAMPLESHEET_PAIRS[wc.prefix]['tumor_sample']}.sorted.bam"),
             tbai=lambda wc: os.path.join(PROJECT_DIR, "bams", f"{SAMPLESHEET_PAIRS[wc.prefix]['tumor_sample']}.sorted.bam.bai"),

@@ -25,6 +25,7 @@ def _normal_label(prefix):
 
 
 rule annovar_annotate:
+    priority: 40
     input:
         vcf=os.path.join(PROJECT_DIR, "variants", "{prefix}.calling.vcf.gz"),
     output:
@@ -58,6 +59,7 @@ rule annovar_annotate:
 
 
 rule filter_and_csv:
+    priority: 30
     input:
         ann_vcf=os.path.join(PROJECT_DIR, "annovar", "{prefix}_annotated.hg38_multianno.vcf"),
     output:
@@ -94,6 +96,7 @@ if ANALYSIS_MODE in ("somatic_paired", "somatic_tumoronly"):
         return prefix
 
     rule annovar_annotate_germline:
+        priority: 40
         input:
             vcf=os.path.join(PROJECT_DIR, "variants", "{prefix}.germline.calling.vcf.gz"),
         output:
@@ -121,6 +124,7 @@ if ANALYSIS_MODE in ("somatic_paired", "somatic_tumoronly"):
             """
 
     rule filter_and_csv_germline:
+        priority: 30
         input:
             ann_vcf=os.path.join(PROJECT_DIR, "annovar", "{prefix}_germline_annotated.hg38_multianno.vcf"),
         output:
@@ -153,6 +157,7 @@ def _pdf_germline_input(wc):
 
 
 rule patient_pdf:
+    priority: 10
     input:
         final_csv=os.path.join(PROJECT_DIR, "annovar", "{prefix}_annotated.hg38_exonic_splicing_rare.csv"),
         germline_csv=_pdf_germline_input,

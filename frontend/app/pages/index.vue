@@ -876,11 +876,11 @@ onBeforeUnmount(() => {
                       class="font-mono"
                       >{{ patientId }}</UBadge
                     >
-                    <UBadge color="neutral" variant="subtle">
+                    <UBadge :color="verifyResult?.bed?.regions ? 'primary' : 'neutral'" variant="subtle">
                       {{
                         verifyResult?.bed?.regions
-                          ? `Targeted · ${verifyResult.bed.regions} BED regions`
-                          : "Untargeted (Whole-Genome / No BED)"
+                          ? `(Custom BED) (${verifyResult.bed.regions} regions)`
+                          : "(Default BED)"
                       }}
                     </UBadge>
                   </div>
