@@ -70,7 +70,7 @@ elif ANALYSIS_MODE in ("somatic_paired", "somatic_tumoronly"):
         shell:
             """
             set -euo pipefail
-            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'germline_calling_parallel', 'running')"
+            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('germline_calling', '{wildcards.prefix}', 'germline_calling_parallel', 'running')"
             mkdir -p "$(dirname "{output.manual}")"
             export JAVA_TOOL_OPTIONS="-Xmx{params.heap} -Djava.io.tmpdir=${{TMPDIR:-/app/data/.tmp}}"
             gatk HaplotypeCaller -R "{input.ref}" -I "{input.bam}" --native-pair-hmm-threads {threads} {params.bed} -O "{output.raw}"
@@ -80,5 +80,5 @@ elif ANALYSIS_MODE in ("somatic_paired", "somatic_tumoronly"):
             bcftools view -f PASS -m2 -M2 -O z -o "{output.passed}" "{output.flagged}"
             bcftools filter -i "{params.expr}" -O z -o "{output.manual}" "{output.passed}"
             bcftools index -t "{output.manual}"
-            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('calling', '{wildcards.prefix}', 'germline_calling_parallel', 'completed')"
+            python -c "from oraraksha_workflow_core.progress_hook import emit_event; emit_event('germline_calling', '{wildcards.prefix}', 'germline_calling_parallel', 'completed')"
             """

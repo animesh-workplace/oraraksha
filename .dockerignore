@@ -12,5 +12,10 @@ frontend/.nuxt
 frontend/.output
 frontend/dist
 backend/.pytest_cache
+**/.pixi
+**/*.part
+**/.venv
+**/.mypy_cache
+**/.ruff_cache
 **/__pycache__
 **/*.pyc

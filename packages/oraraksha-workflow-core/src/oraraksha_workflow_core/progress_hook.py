@@ -12,7 +12,10 @@ STAGES_ORDER: list[str] = [
     "alignment",
     "qc",
     "calling",
+    "germline_calling",
     "annotation",
+    "germline_annotation",
+    "report",
 ]
 
 RULE_TO_STAGE: dict[str, str] = {
@@ -24,11 +27,11 @@ RULE_TO_STAGE: dict[str, str] = {
     "mutect2_paired": "calling",
     "mutect2_tumoronly": "calling",
     "germline_calling": "calling",
-    "germline_calling_parallel": "calling",
+    "germline_calling_parallel": "germline_calling",
     "annovar_annotate": "annotation",
-    "annovar_annotate_germline": "annotation",
+    "annovar_annotate_germline": "germline_annotation",
     "filter_and_csv": "annotation",
-    "filter_and_csv_germline": "annotation",
+    "filter_and_csv_germline": "germline_annotation",
     "patient_pdf": "report",
 }
 

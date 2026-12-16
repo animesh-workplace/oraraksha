@@ -47,8 +47,8 @@ const columns: Array<{ ids: string[]; centered?: boolean }> = [
   { ids: ['inputs'], centered: true },
   { ids: ['fastqc', 'trimming'] },
   { ids: ['multiqc', 'alignment'] },
-  { ids: ['qc', 'calling'] },
-  { ids: ['annotation'], centered: true },
+  { ids: ['qc', 'calling', 'germline_calling'] },
+  { ids: ['annotation', 'germline_annotation'] },
   { ids: ['report'], centered: true },
 ]
 
@@ -246,8 +246,7 @@ function pick(id: string): DagNode | undefined {
             <div
               v-for="(col, colIdx) in columns"
               :key="colIdx"
-              class="flex flex-col"
-              :class="col.centered ? 'justify-center' : 'gap-6'"
+              class="flex flex-col justify-center gap-6"
             >
               <template v-for="nid in col.ids" :key="nid">
                 <button

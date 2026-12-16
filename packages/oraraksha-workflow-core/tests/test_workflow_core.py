@@ -24,6 +24,9 @@ from oraraksha_workflow_core.vcf_to_csv import ad_parts, vaf_from
 def test_progress_hook_rule_stage_mapping(capsys) -> None:
     assert stage_for_rule("patient_pdf") == "report"
     assert RULE_TO_STAGE["mutect2_paired"] == "calling"
+    assert RULE_TO_STAGE["germline_calling_parallel"] == "germline_calling"
+    assert RULE_TO_STAGE["annovar_annotate_germline"] == "germline_annotation"
+    assert RULE_TO_STAGE["filter_and_csv_germline"] == "germline_annotation"
     assert stage_pct("fastqc") > 0
     emit_event("annotation", "S1", "patient_pdf", "completed")
     err = capsys.readouterr().err

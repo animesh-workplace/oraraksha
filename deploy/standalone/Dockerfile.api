@@ -9,30 +9,29 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app/backend
 
+# Route hardcoded #!/usr/bin/perl (e.g. ANNOVAR coding_change.pl) to Pixi's full Perl
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates procps \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && printf '#!/bin/sh\nexec /app/workflow/.pixi/envs/default/bin/perl "$@"\n' > /usr/bin/perl \
+    && chmod 0755 /usr/bin/perl \
+    && groupadd -g "${APP_GID}" appuser \
+    && useradd -m -u "${APP_UID}" -g "${APP_GID}" -s /usr/sbin/nologin appuser \
+    && mkdir -p /app/data/db /app/data/projects /app/data/.tmp /app/resources /app/workflow /app/backend /app/packages \
+    && chown -R "${APP_UID}:${APP_GID}" /app
 
-RUN groupadd -g "${APP_GID}" appuser \
-    && useradd -m -u "${APP_UID}" -g "${APP_GID}" -s /usr/sbin/nologin appuser
+USER ${APP_UID}:${APP_GID}
 
 COPY --chown=${APP_UID}:${APP_GID} packages/oraraksha-workflow-core /app/packages/oraraksha-workflow-core
 WORKDIR /app/workflow
-COPY workflow/pixi.toml workflow/pixi.lock* ./
-RUN pixi install -e default && pixi clean cache --yes || pixi install -e default
+COPY --chown=${APP_UID}:${APP_GID} workflow/pixi.toml workflow/pixi.lock ./
+RUN pixi install --locked -e default && pixi clean cache --yes
 
 COPY --chown=${APP_UID}:${APP_GID} workflow /app/workflow
 COPY --chown=${APP_UID}:${APP_GID} backend /app/backend
 
-# Route hardcoded #!/usr/bin/perl (e.g. ANNOVAR coding_change.pl) to Pixi's full Perl
-RUN mkdir -p /app/data/db /app/data/projects /app/data/.tmp /app/resources \
-    && chown -R "${APP_UID}:${APP_GID}" /app \
-    && printf '#!/bin/sh\nexec /app/workflow/.pixi/envs/default/bin/perl "$@"\n' > /usr/bin/perl \
-    && chmod 0755 /usr/bin/perl
-
 ENV PATH="/app/workflow/.pixi/envs/default/bin:/app/resources/annovar:${PATH}"
 
-USER ${APP_UID}:${APP_GID}
 WORKDIR /app/backend
 EXPOSE 8000
 
