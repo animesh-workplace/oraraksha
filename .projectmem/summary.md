@@ -37,8 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Linux desktop app now uses a native zero-root Pixi runtime (oraraksha-linux-start.sh / oraraksha-linux-stop.sh + bundled oraraksha-app.tar.gz, pixi, bun, rclone) instead of Docker/Podman containers, eliminating uidmap/newuidmap, policy.json, AppArmor, and pkexec fuse.conf issues across Linux...
 
 ## Notes
-- New feature: feat(linux): switch Linux desktop to native zero-root Pixi runtime (no Docker/Podman/uidmap) [deploy/desktop/oraraksha-linux-start.sh]
-- Commit 1d956a1: chore(ci): shorten pre-release footer note (files: .github/workflows/release-desktop.yml)
 - AppImage linuxdeploy/strip corrupts loose static-pie musl pixi binaries placed in desktop/src-tauri/bin/ (causing exit 139 SIGSEGV). Packed pixi inside oraraksha-app.tar.gz (bin/pixi) so it extracts untouched into ~/OraRaksha/app/bin/pixi.
 - Commit 09db93e: fix(linux): pack pixi inside app tarball to avoid AppImage strip corruption (files: .github/workflows/desktop-build-reusable.yml,deploy/desktop/oraraksha-linux-start.sh,desktop/src-tauri/src/platform/linux.rs)
 - AppImage runtime sets PYTHONHOME and PYTHONPATH pointing to /tmp/.mount_.../usr, crashing uv/Python builds during pixi install (init_fs_encoding). Scrubbed PYTHONHOME/PYTHONPATH/APPDIR/APPIMAGE/OWD in unix_common::host_command() and oraraksha-linux-start.sh, and added -v to pixi install so...
@@ -47,24 +45,26 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit 55e1cd4: fix(linux): export ALLOWED_ORIGINS as JSON array for pydantic-settings (files: deploy/desktop/oraraksha-linux-start.sh)
 - Commit 6bcdd34: fix(linux): pass dynamic WS/API/HTTP ports to desktop frontend runtime (files: deploy/desktop/oraraksha-linux-start.sh)
 - Fixed Ubuntu 20.04 WebKitGTK crash (Could not create GBM EGL display: EGL_NOT_INITIALIZED) by setting WEBKIT_DISABLE_DMABUF_RENDERER=1 in LinuxPlatform::pre_init(), and fixed Ubuntu 24.04 Wayland AppImage dock icon by installing org.nibmg.oraraksha.png + org.nibmg.oraraksha.desktop with...
+- Commit c936d5a: fix(linux): disable WebKit DMABUF on legacy Mesa and register AppImage Wayland icon (files: desktop/src-tauri/src/main.rs,desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/src/platform/mod.rs)
+- Scoped WEBKIT_DISABLE_DMABUF_RENDERER=1 in LinuxPlatform::pre_init() to legacy Ubuntu (18.04/20.04) so modern Linux keeps GPU WebKit compositing. Removed AppImage GSETTINGS_SCHEMA_DIR when host schemas exist so Ubuntu 24.04 shows minimize/maximize/close titlebar buttons. Disabled DAG node...
 
 ## Key files
-- `frontend/app/pages/index.vue`
 - `desktop/src-tauri/src/main.rs`
+- `frontend/app/pages/index.vue`
 - `.github/workflows/release-desktop.yml`
 - `desktop/src-tauri/tauri.conf.json`
 - `deploy/desktop/compose.yml`
 - `desktop/src-tauri/Cargo.lock`
 - `desktop/src-tauri/src/licensing.rs`
 - `deploy/standalone/compose.yml`
-- `desktop/package.json`
-- `desktop/ui/index.html`
 - `desktop/src-tauri/Cargo.toml`
+- `desktop/ui/index.html`
+- `desktop/package.json`
 - `deploy/desktop/oraraksha-start.sh`
 - `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
-- `deploy/standalone/compose.dev.yml`
 - `desktop/src-tauri/src/platform/linux.rs`
+- `deploy/standalone/compose.dev.yml`
 - `desktop/src-tauri/capabilities/default.json`
 - `frontend/app/pages/projects/[id]/index.vue`
 - `deploy/desktop/oraraksha-linux-start.sh`

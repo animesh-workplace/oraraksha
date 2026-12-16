@@ -154,6 +154,8 @@ code, pre, .font-mono {
 }
 .gh-actions-ring {
   animation: gh-spin 1.1s linear infinite;
+  will-change: transform;
+  contain: layout style paint;
 }
 
 /* Press/bounce button animation */

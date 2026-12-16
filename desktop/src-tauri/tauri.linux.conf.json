@@ -8,6 +8,8 @@
         "minWidth": 1024,
         "minHeight": 680,
         "resizable": true,
+        "minimizable": true,
+        "maximizable": true,
         "dragDropEnabled": true
       }
     ]

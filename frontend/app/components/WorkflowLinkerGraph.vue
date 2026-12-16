@@ -108,11 +108,7 @@ const vlConnections = computed<ConnectionDescriptor[]>(() =>
 
 const vlConfig = {
   blocks: {
-    draggable: true,
-    drag: {
-      bounds: 'container' as const,
-      collision: { gap: 14 },
-    },
+    draggable: false,
   },
   lines: {
     curve: 'bezier' as const,
@@ -135,7 +131,7 @@ function onCardPointerUp(id: string, ev: PointerEvent) {
 }
 
 function topBarClass(status?: string): string {
-  if (status === 'running') return 'bg-gradient-to-r from-amber-300 via-amber-400 to-sky-400 animate-pulse'
+  if (status === 'running') return 'bg-gradient-to-r from-amber-300 via-amber-400 to-sky-400'
   if (status === 'completed') return 'bg-gradient-to-r from-emerald-300 to-teal-400'
   if (status === 'failed') return 'bg-rose-400'
   return 'bg-indigo-200 dark:bg-indigo-900'
@@ -202,7 +198,7 @@ function pick(id: string): DagNode | undefined {
         <span class="text-slate-500 dark:text-slate-400">
           {{ previewMode
             ? `Interactive pipeline flow · ${nodes.length} connected nodes across ${columns.length} stages`
-            : 'Drag nodes to arrange · Click any node to inspect logs & outputs' }}
+            : 'Click any node to inspect logs & outputs' }}
         </span>
       </div>
       <div class="flex flex-wrap items-center gap-3 text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -253,7 +249,7 @@ function pick(id: string): DagNode | undefined {
                   v-if="pick(nid)"
                   type="button"
                   :data-vl-block="nid"
-                  class="group relative text-left rounded-[20px] border-2 px-4 pt-3 pb-3.5 transition-all cursor-grab active:cursor-grabbing select-none"
+                  class="group relative text-left rounded-[20px] border-2 px-4 pt-3 pb-3.5 transition-colors duration-150 cursor-pointer select-none"
                   :class="cardSurfaceClass(pick(nid)!)"
                   @pointerup="onCardPointerUp(nid, $event)"
                   @dblclick="emit('select', nid)"
@@ -309,7 +305,7 @@ function pick(id: string): DagNode | undefined {
                           <circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-opacity="0.25" stroke-width="2.2" />
                           <path d="M17.5 10a7.5 7.5 0 0 0-7.5-7.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
                         </svg>
-                        <span class="absolute h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+                        <span class="h-2 w-2 rounded-full bg-amber-500" />
                       </span>
                       <!-- Completed -->
                       <span

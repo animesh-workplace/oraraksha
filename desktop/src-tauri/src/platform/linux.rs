@@ -260,8 +260,16 @@ impl PlatformOps for LinuxPlatform {
     }
 
     fn pre_init(&self) {
-        if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        let os_release = fs::read_to_string("/etc/os-release").unwrap_or_default();
+        let is_legacy_ubuntu = os_release.contains("VERSION_ID=\"20.04\"")
+            || os_release.contains("VERSION_ID=\"18.04\"")
+            || os_release.contains("UBUNTU_CODENAME=focal")
+            || os_release.contains("UBUNTU_CODENAME=bionic");
+        if is_legacy_ubuntu && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
             std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        }
+        if Path::new("/usr/share/glib-2.0/schemas/gschemas.compiled").is_file() {
+            std::env::remove_var("GSETTINGS_SCHEMA_DIR");
         }
     }
 
