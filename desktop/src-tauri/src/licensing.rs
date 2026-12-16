@@ -410,6 +410,7 @@ pub fn unix_mount(rclone_bin: &str, need_allow_other: bool) -> Result<PathBuf, S
     let (args, envs) = mount::rclone_mount_opts(&spec, allow_other, use_nfsmount);
 
     let mut cmd = std::process::Command::new(rclone_bin);
+    cmd.env_remove("LD_LIBRARY_PATH");
     cmd.args(&args);
     for (k, v) in envs {
         cmd.env(k, v);
@@ -442,12 +443,16 @@ pub fn unix_unmount() {
     #[cfg(target_os = "linux")]
     {
         if !std::process::Command::new("fusermount3")
+            .env_remove("LD_LIBRARY_PATH")
             .args(["-uz", &mp_s])
             .status()
             .map(|s| s.success())
             .unwrap_or(false)
         {
-            let _ = std::process::Command::new("fusermount").args(["-uz", &mp_s]).status();
+            let _ = std::process::Command::new("fusermount")
+                .env_remove("LD_LIBRARY_PATH")
+                .args(["-uz", &mp_s])
+                .status();
         }
     }
     #[cfg(target_os = "macos")]
