@@ -59,7 +59,7 @@ jobs:
             echo "$CHANGES"
             echo ""
             echo "---"
-            echo "_Requires a valid access key. Reference data is mounted read-only via rclone._"
+            echo "_Requires a valid access key._"
           } > /tmp/release_notes.md
           {
             echo "body<<EOF_NOTES"
