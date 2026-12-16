@@ -72,7 +72,7 @@ export TMPDIR="$LOG_DIR"
 export THREADS="${THREADS:-4}"
 export JAVA_MAX_HEAP="${JAVA_MAX_HEAP:-8g}"
 export MIN_FREE_GB_TO_START="${MIN_FREE_GB_TO_START:-5}"
-export ALLOWED_ORIGINS="http://127.0.0.1:${WEB_PORT},http://localhost:${WEB_PORT}"
+export ALLOWED_ORIGINS="[\"http://127.0.0.1:${WEB_PORT}\",\"http://localhost:${WEB_PORT}\"]"
 
 # Stop any stale services from a previous unclean exit before starting
 if [[ -x "$APP_DIR/oraraksha-linux-stop.sh" ]]; then
