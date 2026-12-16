@@ -69,6 +69,7 @@ impl PlatformOps for MacosPlatform {
                     c.args(["machine", "start"]).env("PATH", path_env);
                     let _ = run_streaming(app, c);
                 }
+                Ok(())
             },
             |_runtime, _root| ("1000".to_string(), "1000".to_string()),
         )
