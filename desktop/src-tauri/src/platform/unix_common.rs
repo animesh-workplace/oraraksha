@@ -73,7 +73,7 @@ pub fn stop_unix_containers(app: &AppHandle, os_tag: &str) {
     let res_dir = licensing::unix_mount_point();
     let host_home = dirs::home_dir().unwrap_or_else(|| root.clone());
     let mut cmd = Command::new(runtime);
-    cmd.args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "down", "--remove-orphans"])
+    cmd.args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "down", "--remove-orphans", "-t", "2"])
         .env("PATH", &path_env)
         .env("ORARAKSHA_OS", os_tag)
         .env("ORARAKSHA_IMAGE_TAG", option_env!("ORARAKSHA_TAG").filter(|s| !s.is_empty()).unwrap_or("latest"))

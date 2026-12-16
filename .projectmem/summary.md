@@ -1,6 +1,6 @@
 # projectmem - oraraksha
 
-_Last updated: 2026-12-15_
+_Last updated: 2026-12-16_
 
 ## Project purpose
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
@@ -37,8 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Lowered minimum install free-space requirement from 70 GB to 10 GB across all OSes and set rclone VFS CACHE_MAX to 10G since reference genomes are streamed read-only from RustFS.
 
 ## Notes
-- Commit 18441ea: fix(ci): resolve backend setuptools flat-layout/lint/mypy and switch smoke S3 to rustfs (files: backend/app/api/admin.py,backend/app/api/jobs.py,backend/app/api/projects.py,backend/app/api/viewer.py,backend/app/config.py,backend/app/db/models.py)
-- Commit a54053f: chore(desktop): bump version to 0.4.0 and regenerate OS icons (files: desktop/package.json,desktop/src-tauri/Cargo.toml,desktop/src-tauri/icons/128x128.png,desktop/src-tauri/icons/128x128@2x.png,desktop/src-tauri/icons/32x32.png,desktop/src-tauri/icons/64x64.png)
 - Commit a6eb115: fix(docker): wire oraraksha-workflow-core via PYTHONPATH in api and wsl images (files: deploy/desktop/Dockerfile.wsl,deploy/desktop/oraraksha-start.sh,deploy/standalone/Dockerfile.api,desktop/src-tauri/Cargo.lock,desktop/src-tauri/src/platform/windows.rs)
 - Commit 669dc13: chore(desktop): lower minimum disk requirement to 10 GB and set rclone cache max to 10G (files: desktop/src-tauri/src/licensing.rs,desktop/src-tauri/src/main.rs,desktop/ui/index.html)
 - Commit cdc159e: fix(desktop): ignore empty ORARAKSHA_LICENSE_PUBKEY in local builds (files: desktop/src-tauri/src/licensing.rs)
@@ -47,6 +45,8 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit 15eceae: feat: parallel somatic+germline workflow, AVX PairHMM fix, unified PDF with logos, and desktop/UI polish (files: backend/app/services/runner.py,desktop/src-tauri/src/main.rs,desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/src/platform/mod.rs,desktop/src-tauri/tauri.conf....
 - New feature: feat: parallel somatic+germline workflow, AVX PairHMM fix, unified PDF with logos, and desktop/UI polish [backend/app/services/runner.py]
 - Commit 68e9ae1: fix(workflow,ui,desktop): constrain prefix wildcard, animate file drawers, and harden open_file_location (files: desktop/src-tauri/src/main.rs,desktop/src-tauri/src/platform/linux.rs,frontend/app/assets/css/main.css,frontend/app/pages/projects/[id]/index.vue,workflow/Snakefile)
+- Commit 712106d: perf(docker),fix(dag): halve core image with pixi.lock and add parallel germline DAG nodes (files: .dockerignore,backend/app/services/standalone.py,deploy/standalone/Dockerfile.api,frontend/app/components/WorkflowLinkerGraph.vue,packages/oraraksha-workflow-core/src/oraraksha_workf...
+- Commit 3150631: fix(windows): include workflow-core on PYTHONPATH and extract app/workflow on WSL2 upgrade (files: deploy/desktop/oraraksha-start.sh,desktop/src-tauri/src/platform/windows.rs)
 
 ## Key files
 - `desktop/src-tauri/src/main.rs`
@@ -56,11 +56,11 @@ Replace this placeholder with a concise description of what this project does, w
 - `deploy/desktop/compose.yml`
 - `desktop/src-tauri/Cargo.lock`
 - `deploy/standalone/compose.yml`
+- `desktop/src-tauri/Cargo.toml`
 - `desktop/ui/index.html`
 - `desktop/package.json`
-- `desktop/src-tauri/Cargo.toml`
-- `desktop/src-tauri/src/licensing.rs`
 - `deploy/desktop/oraraksha-start.sh`
+- `desktop/src-tauri/src/licensing.rs`
 - `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
 - `deploy/standalone/compose.dev.yml`
