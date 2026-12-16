@@ -879,8 +879,8 @@ onBeforeUnmount(() => {
                     <UBadge :color="verifyResult?.bed?.regions ? 'primary' : 'neutral'" variant="subtle">
                       {{
                         verifyResult?.bed?.regions
-                          ? `(Custom BED) (${verifyResult.bed.regions} regions)`
-                          : "(Default BED)"
+                          ? `Custom BED (${verifyResult.bed.regions} regions)`
+                          : "Default BED"
                       }}
                     </UBadge>
                   </div>

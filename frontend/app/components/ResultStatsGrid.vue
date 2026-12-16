@@ -1,11 +1,22 @@
 <script setup lang="ts">
 import * as echarts from 'echarts/core'
-import { BarChart, LineChart, PieChart } from 'echarts/charts'
-import { GridComponent, TooltipComponent } from 'echarts/components'
+import { BarChart, HeatmapChart, LineChart, PieChart, ScatterChart } from 'echarts/charts'
+import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import type { ECharts } from 'echarts/core'
 
-echarts.use([BarChart, LineChart, PieChart, GridComponent, TooltipComponent, CanvasRenderer])
+echarts.use([
+  BarChart,
+  HeatmapChart,
+  LineChart,
+  PieChart,
+  ScatterChart,
+  GridComponent,
+  LegendComponent,
+  TooltipComponent,
+  VisualMapComponent,
+  CanvasRenderer,
+])
 
 export interface ProjectStats {
   pipeline: {
@@ -34,6 +45,11 @@ export interface ProjectStats {
     fail_modules: number
     samples: Array<{ name: string; reads_m: number; reads: number; gc_pct: number }>
   }
+  coverage?: {
+    mean_coverage: number | null
+    mean_mq: number | null
+    samples: Array<{ sample: string; mean_coverage: number | null; mean_mq: number | null }>
+  }
   variants: {
     total_variants: number
     snv_count: number
@@ -42,6 +58,32 @@ export interface ProjectStats {
     consequences: Array<{ name: string; value: number }>
     top_genes: Array<{ gene: string; count: number }>
     per_sample: Array<{ sample: string; count: number }>
+    vaf_depth?: Array<{
+      gene: string
+      sample: string
+      origin: string
+      vaf: number
+      dp: number
+      consequence: string
+    }>
+    clinsig?: {
+      categories: string[]
+      somatic: number[]
+      germline: number[]
+      pathogenic_total: number
+    }
+    oncoprint?: {
+      genes: string[]
+      samples: string[]
+      cells: Array<{
+        sample_idx: number
+        gene_idx: number
+        sample: string
+        gene: string
+        consequence: string
+        origin: string
+      }>
+    }
   }
   storage: {
     total_mb: number
@@ -60,6 +102,10 @@ const readsEl = ref<HTMLElement | null>(null)
 const variantsEl = ref<HTMLElement | null>(null)
 const consEl = ref<HTMLElement | null>(null)
 const genesEl = ref<HTMLElement | null>(null)
+const coverageEl = ref<HTMLElement | null>(null)
+const vafDepthEl = ref<HTMLElement | null>(null)
+const clinsigEl = ref<HTMLElement | null>(null)
+const oncoprintEl = ref<HTMLElement | null>(null)
 
 const charts = new Map<string, ECharts>()
 let ro: ResizeObserver | null = null
@@ -242,6 +288,220 @@ function renderAll() {
           borderRadius: [0, 8, 8, 0],
         },
         label: { show: genes.length > 0, position: 'right', color: textMuted, fontSize: 10 },
+      },
+    ],
+  })
+
+  // 5. Target Coverage & Mapping QC
+  const covSamples = props.stats.coverage?.samples || []
+  mountChart('coverage', coverageEl.value, {
+    tooltip: {
+      ...baseTooltip,
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params: any) => {
+        const p = Array.isArray(params) ? params[0] : params
+        const s = covSamples[p.dataIndex]
+        if (!s) return ''
+        return `<b>${s.sample}</b><br/>Mean Depth: ${s.mean_coverage ?? '—'}x<br/>Mean MAPQ: ${s.mean_mq ?? '—'}`
+      },
+    },
+    grid: { left: 40, right: 12, top: 14, bottom: 22 },
+    xAxis: {
+      type: 'category',
+      data: covSamples.length ? covSamples.map((s) => (s.sample.length > 10 ? `${s.sample.slice(0, 9)}…` : s.sample)) : ['Pending'],
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: textMuted, fontSize: 10 },
+    },
+    yAxis: {
+      type: 'value',
+      splitNumber: 3,
+      splitLine: { lineStyle: { color: gridLine } },
+      axisLabel: { color: textMuted, fontSize: 10, formatter: '{value}x' },
+    },
+    series: [
+      {
+        name: 'Mean Coverage',
+        type: 'bar',
+        barMaxWidth: 26,
+        data: covSamples.length ? covSamples.map((s) => s.mean_coverage ?? 0) : [0],
+        itemStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: '#0ea5e9' },
+            { offset: 1, color: '#38bdf8' },
+          ]),
+          borderRadius: [8, 8, 3, 3],
+        },
+      },
+    ],
+  })
+
+  // 6. VAF vs. Read Depth Scatter
+  const vafPts = props.stats.variants.vaf_depth || []
+  const somPts = vafPts.filter((p) => p.origin === 'Somatic')
+  const germPts = vafPts.filter((p) => p.origin === 'Germline')
+  mountChart('vafDepth', vafDepthEl.value, {
+    tooltip: {
+      ...baseTooltip,
+      trigger: 'item',
+      formatter: (params: any) => {
+        const d = params.data?.meta
+        if (!d) return ''
+        return `<b>${d.gene}</b> (${d.origin})<br/>Sample: ${d.sample}<br/>VAF: <b>${d.vaf}%</b> · Depth: <b>${d.dp}x</b><br/>${d.consequence}`
+      },
+    },
+    legend: {
+      top: 0,
+      right: 4,
+      itemWidth: 8,
+      itemHeight: 8,
+      textStyle: { color: textMuted, fontSize: 10 },
+    },
+    grid: { left: 40, right: 14, top: 26, bottom: 26 },
+    xAxis: {
+      type: 'value',
+      name: 'Depth (x)',
+      nameLocation: 'middle',
+      nameGap: 16,
+      nameTextStyle: { color: textMuted, fontSize: 10 },
+      splitLine: { lineStyle: { color: gridLine } },
+      axisLabel: { color: textMuted, fontSize: 10 },
+    },
+    yAxis: {
+      type: 'value',
+      min: 0,
+      max: 100,
+      splitNumber: 4,
+      splitLine: { lineStyle: { color: gridLine } },
+      axisLabel: { color: textMuted, fontSize: 10, formatter: '{value}%' },
+    },
+    series: [
+      {
+        name: 'Somatic',
+        type: 'scatter',
+        symbolSize: 7,
+        itemStyle: { color: '#6366f1', opacity: 0.85 },
+        data: somPts.map((p) => ({ value: [p.dp, p.vaf], meta: p })),
+      },
+      {
+        name: 'Germline',
+        type: 'scatter',
+        symbolSize: 7,
+        itemStyle: { color: '#10b981', opacity: 0.85 },
+        data: germPts.map((p) => ({ value: [p.dp, p.vaf], meta: p })),
+      },
+    ],
+  })
+
+  // 7. Clinical Significance (ClinVar: Somatic vs. Germline)
+  const clin = props.stats.variants.clinsig
+  const clinCats = clin?.categories || ['Pathogenic', 'Likely Pathogenic', 'VUS / Conflicting', 'Benign / Likely Benign', 'Unannotated']
+  const clinShort = ['Pathogenic', 'Likely Path.', 'VUS / Confl.', 'Benign', 'Unannotated']
+  mountChart('clinsig', clinsigEl.value, {
+    tooltip: { ...baseTooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },
+    legend: {
+      top: 0,
+      right: 4,
+      itemWidth: 8,
+      itemHeight: 8,
+      textStyle: { color: textMuted, fontSize: 10 },
+    },
+    grid: { left: 82, right: 16, top: 24, bottom: 16 },
+    xAxis: {
+      type: 'value',
+      splitNumber: 3,
+      splitLine: { lineStyle: { color: gridLine } },
+      axisLabel: { color: textMuted, fontSize: 10 },
+    },
+    yAxis: {
+      type: 'category',
+      data: [...clinShort].reverse(),
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: textMuted, fontSize: 10 },
+    },
+    series: [
+      {
+        name: 'Somatic',
+        type: 'bar',
+        stack: 'clin',
+        barWidth: 12,
+        itemStyle: { color: '#f43f5e', borderRadius: [0, 4, 4, 0] },
+        data: clin ? [...clin.somatic].reverse() : clinCats.map(() => 0),
+      },
+      {
+        name: 'Germline',
+        type: 'bar',
+        stack: 'clin',
+        barWidth: 12,
+        itemStyle: { color: '#14b8a6', borderRadius: [0, 4, 4, 0] },
+        data: clin ? [...clin.germline].reverse() : clinCats.map(() => 0),
+      },
+    ],
+  })
+
+  // 8. Cohort OncoPrint Matrix
+  const onco = props.stats.variants.oncoprint
+  const oSamples = onco?.samples || []
+  const oGenes = [...(onco?.genes || [])].reverse()
+  const oGeneCount = oGenes.length
+  const consColorCode = (c: string) => {
+    const low = c.toLowerCase()
+    if (low.includes('frameshift') || low.includes('stop')) return 3
+    if (low.includes('splic')) return 2
+    if (low.includes('nonsynonymous')) return 1
+    return 0
+  }
+  const heatData = (onco?.cells || []).map((cell) => ({
+    value: [cell.sample_idx, oGeneCount - 1 - cell.gene_idx, consColorCode(cell.consequence)],
+    meta: cell,
+  }))
+  mountChart('oncoprint', oncoprintEl.value, {
+    tooltip: {
+      ...baseTooltip,
+      position: 'top',
+      formatter: (params: any) => {
+        const m = params.data?.meta
+        if (!m) return ''
+        return `<b>${m.gene}</b> · ${m.sample}<br/>Origin: ${m.origin}<br/>Type: ${m.consequence}`
+      },
+    },
+    grid: { left: 68, right: 12, top: 8, bottom: 24 },
+    xAxis: {
+      type: 'category',
+      data: oSamples.length ? oSamples.map((s) => (s.length > 9 ? `${s.slice(0, 8)}…` : s)) : ['Pending'],
+      splitArea: { show: true, areaStyle: { color: [isDark.value ? 'rgba(30,41,59,0.35)' : 'rgba(241,245,249,0.6)', 'transparent'] } },
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: textMuted, fontSize: 10 },
+    },
+    yAxis: {
+      type: 'category',
+      data: oGenes.length ? oGenes : ['Pending'],
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: textMuted, fontSize: 10, fontFamily: 'JetBrains Mono, monospace' },
+    },
+    visualMap: {
+      show: false,
+      type: 'piecewise',
+      pieces: [
+        { value: 3, color: '#e11d48', label: 'Truncating' },
+        { value: 2, color: '#f59e0b', label: 'Splicing' },
+        { value: 1, color: '#6366f1', label: 'Missense' },
+        { value: 0, color: '#38bdf8', label: 'Other' },
+      ],
+    },
+    series: [
+      {
+        type: 'heatmap',
+        data: heatData,
+        itemStyle: {
+          borderColor: isDark.value ? '#0f172a' : '#ffffff',
+          borderWidth: 2,
+          borderRadius: 4,
+        },
       },
     ],
   })
@@ -444,6 +704,99 @@ onBeforeUnmount(() => {
           </div>
 
           <div ref="genesEl" class="h-[160px] w-full" />
+        </div>
+      </div>
+
+      <!-- Card 5: Target Coverage & Mapping QC -->
+      <div class="card-lift rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 shadow-[0_8px_28px_-14px_rgba(30,41,59,0.08)] p-5 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2.5">
+              <span class="inline-flex h-8 w-8 items-center justify-center rounded-[11px] bg-sky-50 dark:bg-sky-950/70 text-sky-600 dark:text-sky-400">
+                <UIcon name="i-lucide-layers" class="h-4 w-4" />
+              </span>
+              <span class="font-semibold text-sm text-slate-900 dark:text-white">Target Coverage QC</span>
+            </div>
+            <span class="rounded-[10px] bg-sky-50 dark:bg-sky-950/60 px-2.5 py-0.5 text-[11px] font-mono text-sky-700 dark:text-sky-300">
+              MapInsights
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 mb-3">
+            <div>
+              <div class="text-2xl font-bold tabular-nums text-sky-600 dark:text-sky-400">
+                {{ stats.coverage?.mean_coverage ?? '—' }}<span v-if="stats.coverage?.mean_coverage != null" class="text-xs font-normal text-slate-400 ml-0.5">x</span>
+              </div>
+              <div class="text-[11px] text-slate-500">Mean Target Depth</div>
+            </div>
+            <div>
+              <div class="text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
+                {{ stats.coverage?.mean_mq ?? '—' }}
+              </div>
+              <div class="text-[11px] text-slate-500">Mean Mapping Quality</div>
+            </div>
+          </div>
+
+          <div ref="coverageEl" class="h-[140px] w-full" />
+        </div>
+      </div>
+
+      <!-- Card 6: VAF vs. Read Depth -->
+      <div class="card-lift rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 shadow-[0_8px_28px_-14px_rgba(30,41,59,0.08)] p-5 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2.5">
+              <span class="inline-flex h-8 w-8 items-center justify-center rounded-[11px] bg-violet-50 dark:bg-violet-950/70 text-violet-600 dark:text-violet-400">
+                <UIcon name="i-lucide-scatter-chart" class="h-4 w-4" />
+              </span>
+              <span class="font-semibold text-sm text-slate-900 dark:text-white">VAF vs. Read Depth</span>
+            </div>
+            <span class="rounded-[10px] bg-violet-50 dark:bg-violet-950/60 px-2.5 py-0.5 text-[11px] font-mono text-violet-700 dark:text-violet-300">
+              {{ stats.variants.vaf_depth?.length ?? 0 }} calls
+            </span>
+          </div>
+
+          <div ref="vafDepthEl" class="h-[190px] w-full" />
+        </div>
+      </div>
+
+      <!-- Card 7: Clinical Significance (ClinVar) -->
+      <div class="card-lift rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 shadow-[0_8px_28px_-14px_rgba(30,41,59,0.08)] p-5 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2.5">
+              <span class="inline-flex h-8 w-8 items-center justify-center rounded-[11px] bg-rose-50 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400">
+                <UIcon name="i-lucide-shield-alert" class="h-4 w-4" />
+              </span>
+              <span class="font-semibold text-sm text-slate-900 dark:text-white">Clinical Significance (ClinVar)</span>
+            </div>
+            <span class="rounded-[10px] bg-rose-50 dark:bg-rose-950/60 px-2.5 py-0.5 text-[11px] font-mono text-rose-700 dark:text-rose-300">
+              {{ stats.variants.clinsig?.pathogenic_total ?? 0 }} Path / LP
+            </span>
+          </div>
+
+          <div ref="clinsigEl" class="h-[190px] w-full" />
+        </div>
+      </div>
+
+      <!-- Card 8: Cohort OncoPrint -->
+      <div class="card-lift rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 shadow-[0_8px_28px_-14px_rgba(30,41,59,0.08)] p-5 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2.5">
+              <span class="inline-flex h-8 w-8 items-center justify-center rounded-[11px] bg-amber-50 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400">
+                <UIcon name="i-lucide-grid-3x3" class="h-4 w-4" />
+              </span>
+              <span class="font-semibold text-sm text-slate-900 dark:text-white">Cohort OncoPrint</span>
+            </div>
+            <div class="flex items-center gap-2 text-[10px] font-mono text-slate-500 dark:text-slate-400">
+              <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-rose-600" />Trunc</span>
+              <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-amber-500" />Splice</span>
+              <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-indigo-500" />Missense</span>
+            </div>
+          </div>
+
+          <div ref="oncoprintEl" class="h-[190px] w-full" />
         </div>
       </div>
     </div>

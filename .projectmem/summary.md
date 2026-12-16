@@ -19,8 +19,7 @@ Replace this placeholder with a concise description of what this project does, w
 - ...and 33 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
-- ...1 earlier decision not shown (`pjm search`, or `search_events(query)` via MCP)
-- OraRaksha v2 architecture: monorepo (workflow/ Pixi+Snakemake 8+, backend/ FastAPI+Celery+SQLAlchemy2+Alembic, frontend/ Nuxt4+Bun, desktop/ Tauri v2). Web runs Server A (Nuxt+FastAPI+Postgres+Redis+sshfs/rclone mount) + Server B (Celery worker on local NVMe over SSH/VPN). Desktop runs Linux...
+- ...2 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
 - UI design system: pastel elevated workflow/retention cards, pastel FilePond dropzones (0.8rem sans subtitle), studio charcoal-ink squircle buttons, Figma-dotted VisualLinker DAG with exact data-vl-port anchors and GitHub Actions spinners, My Analysis table hiding unstarted 'created' drafts, and...
 - Snakemake quick-win speedups: fastqc threads=1 for full parallel QC, bwa mem + samtools sort --write-index single-pass BAM sort+index with balanced threads, GATK HaplotypeCaller --native-pair-hmm-threads, and ANNOVAR table_annovar.pl -thread.
 - Two separate container environments: deploy/standalone/compose.yml stays untouched for NIBMG server (/oraraksha/ behind nibmg-nginx), while deploy/desktop/compose.yml + desktop/ Tauri v2 launcher use pre-built GHCR images (ghcr.io/animesh-workplace/oraraksha-{core,web}) at '/' root and public HF...
@@ -35,11 +34,9 @@ Replace this placeholder with a concise description of what this project does, w
 - Refactored repo on main branch: NIBMG root docker-compose.yml (api-init, ADMIN_PORT=8006) + docker-compose.podman.yml + docker/nginx/host-nginx-snippet.conf; env-driven ports in useApi.ts/config.py; oraraksha-workflow-core package with canonical RULE_TO_STAGE; Rust PlatformOps trait...
 - Added Compose full profile (redis/worker/web dev-only; default starts api-init/api/admin-ui for prod licensing), unified Windows http_health_ok parity, and sanitized/normalized release-desktop.yml (-dev tags -> local, other tags -> prod, always pre-release, no IPs in release notes).
 - Lowered minimum install free-space requirement from 70 GB to 10 GB across all OSes and set rclone VFS CACHE_MAX to 10G since reference genomes are streamed read-only from RustFS.
+- Added four targeted-panel clinician charts in ResultStatsGrid.vue + backend/app/services/standalone.py: Target Coverage QC (reusing _parse_mapinsights), VAF vs. Read Depth scatter (Somatic vs. Germline), Clinical Significance (ClinVar CLNSIG Somatic vs. Germline), and Cohort OncoPrint matrix.
 
 ## Notes
-- Commit cdc159e: fix(desktop): ignore empty ORARAKSHA_LICENSE_PUBKEY in local builds (files: desktop/src-tauri/src/licensing.rs)
-- Commit ee75b52: fix(desktop): isolate desktop Compose project/containers and add nginx sync script (files: deploy/desktop/compose.yml,desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/src/platform/macos.rs,desktop/src-tauri/src/platform/unix_common.rs,docker/nginx/host-nginx-snippet.conf...
-- Commit d99e452: fix: audit remediation (WS auth, pixi core, WSL paths, run/upload hardening) and Linux pixi podman fallback (files: .env.example,README.md,backend/app/api/admin.py,backend/app/api/auth.py,backend/app/api/jobs.py,backend/app/api/projects.py)
 - Commit 15eceae: feat: parallel somatic+germline workflow, AVX PairHMM fix, unified PDF with logos, and desktop/UI polish (files: backend/app/services/runner.py,desktop/src-tauri/src/main.rs,desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/src/platform/mod.rs,desktop/src-tauri/tauri.conf....
 - New feature: feat: parallel somatic+germline workflow, AVX PairHMM fix, unified PDF with logos, and desktop/UI polish [backend/app/services/runner.py]
 - Commit 68e9ae1: fix(workflow,ui,desktop): constrain prefix wildcard, animate file drawers, and harden open_file_location (files: desktop/src-tauri/src/main.rs,desktop/src-tauri/src/platform/linux.rs,frontend/app/assets/css/main.css,frontend/app/pages/projects/[id]/index.vue,workflow/Snakefile)
@@ -47,6 +44,9 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit 3150631: fix(windows): include workflow-core on PYTHONPATH and extract app/workflow on WSL2 upgrade (files: deploy/desktop/oraraksha-start.sh,desktop/src-tauri/src/platform/windows.rs)
 - New feature: feat(ui,desktop): add live CPU/RAM + duration, auto-scroll switch, async close, and repo cleanup [backend/app/api/system.py]
 - Commit 115e550: feat(ui,desktop): add live CPU/RAM + duration, auto-scroll switch, async close, and repo cleanup (files: CHANGES_SUMMARY.md,CLAUDE.md,backend/app/api/system.py,deploy/LICENSE_SERVER_SETUP.md,deploy/WINDOWS_QUEUED_DEBUG.md,deploy/setup-license-server.sh)
+- Commit 7ce15f7: feat(workflow,ui): add stage priorities and polish BED/results header tags (files: backend/app/services/standalone.py,frontend/app/pages/index.vue,frontend/app/pages/projects/[id]/index.vue,workflow/rules/align.smk,workflow/rules/annotate_report.smk,workflow/rules/call_germline.smk)
+- New feature: feat(workflow,ui): add stage priorities and polish BED/results header tags [backend/app/services/standalone.py]
+- Sample-sheet verification in backend/app/services/standalone.py now preserves the user-entered path (e.g. Windows C:\... paths instead of /mnt/c/...) in row results and error messages, removes container/mount jargon, and uses 'Default BED' / 'Custom BED (N regions)' badges in...
 
 ## Key files
 - `desktop/src-tauri/src/main.rs`
@@ -56,8 +56,8 @@ Replace this placeholder with a concise description of what this project does, w
 - `deploy/desktop/compose.yml`
 - `desktop/src-tauri/Cargo.lock`
 - `deploy/standalone/compose.yml`
-- `desktop/ui/index.html`
 - `desktop/src-tauri/Cargo.toml`
+- `desktop/ui/index.html`
 - `desktop/package.json`
 - `deploy/desktop/oraraksha-start.sh`
 - `desktop/src-tauri/src/licensing.rs`

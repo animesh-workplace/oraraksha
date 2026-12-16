@@ -14,9 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from oraraksha_workflow_core.progress_hook import stage_for_rule
+from oraraksha_workflow_core.report_pdf import _parse_mapinsights
 from oraraksha_workflow_core.samplesheet import FASTQ_EXT, detect_pairs, pair_sample_id
-
-from app.config import settings
 
 REQUIRED_COLUMNS = ("patient_id", "sample_name", "sample_type", "fastq_path")
 MANIFEST_NAME = "standalone_manifest.json"
@@ -53,43 +52,43 @@ def _normalize_host_path(path_str: str) -> str:
     return s
 
 
-def _check_fastq_file(path_str: str) -> tuple[bool, str, float]:
+def _check_fastq_file(path_str: str, raw_path: str | None = None) -> tuple[bool, str, float]:
+    display_path = (raw_path or path_str or "").strip()
     if not path_str:
-        return False, "Missing fastq_path", 0.0
+        return False, "No file path provided", 0.0
     p = Path(_normalize_host_path(path_str))
     if not p.is_absolute():
-        return False, "Path must be an absolute path on the host filesystem", 0.0
+        return False, f"Path must be a full path (e.g. C:\\... or /home/...): {display_path}", 0.0
     if not p.name.lower().endswith(FASTQ_EXT):
-        return False, "File must end with .fastq, .fastq.gz, .fq, or .fq.gz", 0.0
+        return False, "Unsupported file format (expected .fastq, .fastq.gz, .fq, or .fq.gz)", 0.0
     if not p.exists():
-        hint = f" (mounted host root: {settings.host_home})" if settings.host_home else ""
-        return False, f"File not found or not mounted inside container{hint}", 0.0
+        return False, f"File not found: {display_path}", 0.0
     if not p.is_file():
-        return False, "Path is not a regular file", 0.0
+        return False, f"Path is a folder, not a file: {display_path}", 0.0
     if not os.access(p, os.R_OK):
-        return False, "File is not readable (check permissions)", 0.0
+        return False, f"Permission denied (cannot read file): {display_path}", 0.0
     size = p.stat().st_size
     if size == 0:
-        return False, "File is empty (0 bytes)", 0.0
+        return False, f"File is empty (0 bytes): {display_path}", 0.0
     try:
         with open(p, "rb") as fh:
             head = fh.read(2)
     except OSError as exc:
-        return False, f"Read error: {exc}", 0.0
+        return False, f"Could not read file ({exc}): {display_path}", 0.0
     if p.name.lower().endswith(".gz"):
         if head != b"\x1f\x8b":
-            return False, "Invalid gzip header (expected \\x1f\\x8b)", round(size / 1048576.0, 2)
+            return False, "File is not a valid gzip (.gz) archive", round(size / 1048576.0, 2)
     else:
         if not head.startswith(b"@"):
-            return False, "Invalid FASTQ header (expected '@' on line 1)", round(size / 1048576.0, 2)
+            return False, "File is not a valid FASTQ (must start with '@')", round(size / 1048576.0, 2)
     return True, "Verified", round(size / 1048576.0, 2)
 
 
 def validate_bed_bytes(raw: bytes | None, filename: str | None) -> tuple[bool, str, int]:
     if not raw:
-        return True, "Using internal default target BED", 0
+        return True, "Using default target BED", 0
     if filename and not filename.lower().endswith(".bed"):
-        return False, "Target file must have .bed extension", 0
+        return False, "Target BED file must have a .bed extension", 0
     text = raw.decode("utf-8", errors="replace").lstrip("\ufeff")
     regions = 0
     for idx, line in enumerate(text.splitlines(), start=1):
@@ -317,23 +316,24 @@ def verify_and_stage_inputs(
         pid = norm.get("patient_id", "")
         sname = norm.get("sample_name", "")
         stype = norm.get("sample_type", "").lower()
-        fpath = _normalize_host_path(norm.get("fastq_path", ""))
+        raw_fpath = norm.get("fastq_path", "")
+        fpath = _normalize_host_path(raw_fpath)
         row_errs: list[str] = []
 
         if not pid:
-            row_errs.append("Missing patient_id")
+            row_errs.append("Missing patient ID")
         if not sname:
-            row_errs.append("Missing sample_name")
+            row_errs.append("Missing sample name")
         if stype not in ("tumor", "normal"):
-            row_errs.append("sample_type must be 'tumor' or 'normal'")
+            row_errs.append("Sample type must be 'tumor' or 'normal'")
 
-        f_ok, f_msg, size_mb = _check_fastq_file(fpath)
+        f_ok, f_msg, size_mb = _check_fastq_file(fpath, raw_path=raw_fpath)
         if not f_ok:
             row_errs.append(f_msg)
         else:
             bname = os.path.basename(fpath)
             if bname in seen_basenames:
-                row_errs.append(f"Duplicate FASTQ filename '{bname}' across rows")
+                row_errs.append(f"Duplicate FASTQ file '{bname}' (each file can only appear once)")
             seen_basenames.add(bname)
 
         row_results.append(
@@ -342,7 +342,7 @@ def verify_and_stage_inputs(
                 "patient_id": pid,
                 "sample_name": sname,
                 "sample_type": stype,
-                "fastq_path": fpath,
+                "fastq_path": raw_fpath or fpath,
                 "filename": os.path.basename(fpath) if fpath else "",
                 "size_mb": size_mb,
                 "ok": len(row_errs) == 0,
@@ -360,10 +360,10 @@ def verify_and_stage_inputs(
         pairs, singles = detect_pairs(paths)
         if singles:
             errors.append(
-                f"Sample '{sname}' ({stype}) has unpaired FASTQ(s): {', '.join(os.path.basename(s) for s in singles)}"
+                f"Sample '{sname}' ({stype}) is missing its R1/R2 pair for: {', '.join(os.path.basename(s) for s in singles)}"
             )
         if not pairs:
-            errors.append(f"Sample '{sname}' ({stype}) has no valid R1/R2 pair")
+            errors.append(f"Sample '{sname}' ({stype}) has no matching R1/R2 FASTQ pair")
             continue
         for r1, r2 in pairs:
             sample_records.append(
@@ -755,11 +755,92 @@ def _parse_fastqc_zips(pdir: Path) -> dict[str, Any]:
     }
 
 
+_CLINSIG_CATEGORIES = [
+    "Pathogenic",
+    "Likely Pathogenic",
+    "VUS / Conflicting",
+    "Benign / Likely Benign",
+    "Unannotated",
+]
+
+_CONS_PRIORITY = {
+    "frameshift": 4,
+    "stopgain": 4,
+    "stoploss": 4,
+    "splicing": 3,
+    "nonsynonymous SNV": 2,
+    "nonframeshift": 1,
+}
+
+
+def _classify_clinsig(raw: str) -> str:
+    val = (raw or "").strip().lower()
+    if not val or val in (".", "na", "not_provided"):
+        return "Unannotated"
+    if "conflicting" in val or "uncertain" in val or "vus" in val:
+        return "VUS / Conflicting"
+    if "likely_pathogenic" in val or "likely pathogenic" in val:
+        return "Likely Pathogenic"
+    if "pathogenic" in val:
+        return "Pathogenic"
+    if "benign" in val:
+        return "Benign / Likely Benign"
+    return "Unannotated"
+
+
+def _cons_rank(cons: str) -> int:
+    low = cons.lower()
+    for key, rank in _CONS_PRIORITY.items():
+        if key.lower() in low:
+            return rank
+    return 0
+
+
+def _to_float(raw: str | None) -> float | None:
+    s = (raw or "").strip()
+    if not s or s in (".", "NA"):
+        return None
+    try:
+        return float(s.rstrip("%"))
+    except ValueError:
+        return None
+
+
+def _parse_coverage_qc(pdir: Path) -> dict[str, Any]:
+    mi_dir = pdir / "mapinsights"
+    samples: list[dict[str, Any]] = []
+    if mi_dir.is_dir():
+        for sub in sorted(mi_dir.iterdir()):
+            if not sub.is_dir():
+                continue
+            cov, mq = _parse_mapinsights(str(sub))
+            if cov is not None or mq is not None:
+                samples.append(
+                    {
+                        "sample": sub.name,
+                        "mean_coverage": round(cov, 1) if cov is not None else None,
+                        "mean_mq": round(mq, 1) if mq is not None else None,
+                    }
+                )
+    covs = [s["mean_coverage"] for s in samples if s["mean_coverage"] is not None]
+    mqs = [s["mean_mq"] for s in samples if s["mean_mq"] is not None]
+    return {
+        "mean_coverage": round(sum(covs) / len(covs), 1) if covs else None,
+        "mean_mq": round(sum(mqs) / len(mqs), 1) if mqs else None,
+        "samples": samples,
+    }
+
+
 def _parse_annovar_stats(pdir: Path) -> dict[str, Any]:
     ann_dir = pdir / "annovar"
     consequences: Counter[str] = Counter()
     genes: Counter[str] = Counter()
     per_sample: list[dict[str, Any]] = []
+    vaf_depth: list[dict[str, Any]] = []
+    clinsig_som: Counter[str] = Counter()
+    clinsig_germ: Counter[str] = Counter()
+    matrix: dict[str, dict[str, dict[str, Any]]] = {}
+    sample_order: list[str] = []
     total_variants = 0
     snv_count = 0
     indel_count = 0
@@ -769,7 +850,16 @@ def _parse_annovar_stats(pdir: Path) -> dict[str, Any]:
         if not csv_files:
             csv_files = [p for p in sorted(ann_dir.glob("*.csv")) if not p.name.endswith("_annotated.hg38_subset.csv")]
         for cf in csv_files:
-            sample_label = cf.name.replace("_exonic_splicing_rare.csv", "").replace(".csv", "")
+            is_germline = "_germline_" in cf.name
+            origin = "Germline" if is_germline else "Somatic"
+            sample_label = (
+                cf.name.replace("_germline_annotated.hg38_exonic_splicing_rare.csv", "")
+                .replace("_annotated.hg38_exonic_splicing_rare.csv", "")
+                .replace("_exonic_splicing_rare.csv", "")
+                .replace(".csv", "")
+            )
+            if sample_label not in sample_order:
+                sample_order.append(sample_label)
             scount = 0
             try:
                 with open(cf, "r", encoding="utf-8", errors="replace", newline="") as fh:
@@ -795,9 +885,59 @@ def _parse_annovar_stats(pdir: Path) -> dict[str, Any]:
                         if not cons or cons == ".":
                             cons = (row.get("Func.refGene") or "splicing").strip() or "other"
                         consequences[cons] += 1
+
+                        clinsig_cat = _classify_clinsig(row.get("CLNSIG") or "")
+                        if is_germline:
+                            clinsig_germ[clinsig_cat] += 1
+                        else:
+                            clinsig_som[clinsig_cat] += 1
+
+                        vaf_val = _to_float(row.get("Tumor_VAF") or row.get("VAF"))
+                        dp_val = _to_float(row.get("Tumor_DP") or row.get("DP"))
+                        if vaf_val is not None and dp_val is not None and dp_val > 0:
+                            vaf_pct = round(vaf_val * 100.0 if vaf_val <= 1.0 else vaf_val, 1)
+                            if len(vaf_depth) < 400:
+                                vaf_depth.append(
+                                    {
+                                        "gene": gene or ".",
+                                        "sample": sample_label,
+                                        "origin": origin,
+                                        "vaf": min(max(vaf_pct, 0.0), 100.0),
+                                        "dp": int(round(dp_val)),
+                                        "consequence": cons,
+                                    }
+                                )
+
+                        if gene and gene != ".":
+                            s_map = matrix.setdefault(sample_label, {})
+                            prev = s_map.get(gene)
+                            if prev is None or _cons_rank(cons) > _cons_rank(prev["consequence"]):
+                                s_map[gene] = {
+                                    "consequence": cons,
+                                    "origin": origin,
+                                }
             except OSError:
                 continue
-            per_sample.append({"sample": sample_label, "count": scount})
+            per_sample.append({"sample": f"{sample_label} ({origin})" if is_germline else sample_label, "count": scount})
+
+    onco_genes = [g for g, _ in genes.most_common(10)]
+    onco_samples = sample_order[:12]
+    onco_cells: list[dict[str, Any]] = []
+    for s_idx, s_name in enumerate(onco_samples):
+        s_map = matrix.get(s_name, {})
+        for g_idx, g_name in enumerate(onco_genes):
+            hit = s_map.get(g_name)
+            if hit:
+                onco_cells.append(
+                    {
+                        "sample_idx": s_idx,
+                        "gene_idx": g_idx,
+                        "sample": s_name,
+                        "gene": g_name,
+                        "consequence": hit["consequence"],
+                        "origin": hit["origin"],
+                    }
+                )
 
     return {
         "total_variants": total_variants,
@@ -807,6 +947,23 @@ def _parse_annovar_stats(pdir: Path) -> dict[str, Any]:
         "consequences": [{"name": k, "value": v} for k, v in consequences.most_common(6)],
         "top_genes": [{"gene": k, "count": v} for k, v in genes.most_common(8)],
         "per_sample": per_sample,
+        "vaf_depth": vaf_depth,
+        "clinsig": {
+            "categories": _CLINSIG_CATEGORIES,
+            "somatic": [clinsig_som[c] for c in _CLINSIG_CATEGORIES],
+            "germline": [clinsig_germ[c] for c in _CLINSIG_CATEGORIES],
+            "pathogenic_total": (
+                clinsig_som["Pathogenic"]
+                + clinsig_som["Likely Pathogenic"]
+                + clinsig_germ["Pathogenic"]
+                + clinsig_germ["Likely Pathogenic"]
+            ),
+        },
+        "oncoprint": {
+            "genes": onco_genes,
+            "samples": onco_samples,
+            "cells": onco_cells,
+        },
     }
 
 
@@ -867,6 +1024,7 @@ def compute_project_stats(project_dir: str, wf_state: dict[str, Any]) -> dict[st
             "stages": stage_series,
         },
         "fastqc": _parse_fastqc_zips(pdir),
+        "coverage": _parse_coverage_qc(pdir),
         "variants": _parse_annovar_stats(pdir),
         "storage": {
             "total_mb": total_mb,
