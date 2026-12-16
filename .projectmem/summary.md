@@ -37,9 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Linux desktop app now uses a native zero-root Pixi runtime (oraraksha-linux-start.sh / oraraksha-linux-stop.sh + bundled oraraksha-app.tar.gz, pixi, bun, rclone) instead of Docker/Podman containers, eliminating uidmap/newuidmap, policy.json, AppArmor, and pkexec fuse.conf issues across Linux...
 
 ## Notes
-- Sample-sheet verification in backend/app/services/standalone.py now preserves the user-entered path (e.g. Windows C:\... paths instead of /mnt/c/...) in row results and error messages, removes container/mount jargon, and uses 'Default BED' / 'Custom BED (N regions)' badges in...
-- Commit 91e6e1b: feat(ui,api): clean verification error messages and add targeted-panel clinician charts (files: backend/app/services/standalone.py,backend/tests/test_standalone.py,frontend/app/components/ResultStatsGrid.vue,frontend/app/pages/index.vue)
-- New feature: feat(ui,api): clean verification error messages and add targeted-panel clinician charts [backend/app/services/standalone.py]
 - Fixed Linux AppImage curl/host-binary symbol lookup error (nghttp2_option_set_no_rfc9113_leading_and_trailing_ws_validation) during Pixi/Podman auto-install by adding unix_common::host_command() to scrub LD_LIBRARY_PATH before spawning host binaries (sh/curl, pixi, systemctl, podman, docker, df...
 - Commit 72ca3c6: fix(linux): scrub LD_LIBRARY_PATH for host tools in AppImage and auto-generate release notes (files: .github/workflows/release-desktop.yml,desktop/src-tauri/src/licensing.rs,desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/src/platform/unix_common.rs)
 - Rootless Podman requires setuid-root newuidmap/newgidmap from the host OS 'uidmap' package (cannot be bundled in Pixi/AppImage). Added preflight check in linux.rs::ensure_podman_socket() to fail fast with the OS install command (sudo apt install -y uidmap / dnf shadow-utils / pacman shadow)...
@@ -47,6 +44,9 @@ Replace this placeholder with a concise description of what this project does, w
 - New feature: feat(linux): switch Linux desktop to native zero-root Pixi runtime (no Docker/Podman/uidmap) [deploy/desktop/oraraksha-linux-start.sh]
 - Commit 1d956a1: chore(ci): shorten pre-release footer note (files: .github/workflows/release-desktop.yml)
 - AppImage linuxdeploy/strip corrupts loose static-pie musl pixi binaries placed in desktop/src-tauri/bin/ (causing exit 139 SIGSEGV). Packed pixi inside oraraksha-app.tar.gz (bin/pixi) so it extracts untouched into ~/OraRaksha/app/bin/pixi.
+- Commit 09db93e: fix(linux): pack pixi inside app tarball to avoid AppImage strip corruption (files: .github/workflows/desktop-build-reusable.yml,deploy/desktop/oraraksha-linux-start.sh,desktop/src-tauri/src/platform/linux.rs)
+- AppImage runtime sets PYTHONHOME and PYTHONPATH pointing to /tmp/.mount_.../usr, crashing uv/Python builds during pixi install (init_fs_encoding). Scrubbed PYTHONHOME/PYTHONPATH/APPDIR/APPIMAGE/OWD in unix_common::host_command() and oraraksha-linux-start.sh, and added -v to pixi install so...
+- Audited AppRun + linuxdeploy-plugin-gtk.sh inside the AppImage: also injects PERLLIB, GSETTINGS_SCHEMA_DIR, GI_TYPELIB_PATH, GIO_MODULE_DIR, GTK_*, GDK_PIXBUF_MODULE_FILE, QT_PLUGIN_PATH, GST_PLUGIN_SYSTEM_PATH. Scrubbed all of them in unix_common::host_command() and oraraksha-linux-start.sh.
 
 ## Key files
 - `frontend/app/pages/index.vue`
@@ -58,15 +58,15 @@ Replace this placeholder with a concise description of what this project does, w
 - `desktop/src-tauri/src/licensing.rs`
 - `deploy/standalone/compose.yml`
 - `desktop/src-tauri/Cargo.toml`
-- `desktop/ui/index.html`
 - `desktop/package.json`
+- `desktop/ui/index.html`
 - `deploy/desktop/oraraksha-start.sh`
 - `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
 - `deploy/standalone/compose.dev.yml`
+- `desktop/src-tauri/src/platform/linux.rs`
 - `desktop/src-tauri/capabilities/default.json`
 - `frontend/app/pages/projects/[id]/index.vue`
-- `desktop/src-tauri/src/platform/linux.rs`
 - `backend/app/services/standalone.py`
 - `frontend/nuxt.config.ts`
 

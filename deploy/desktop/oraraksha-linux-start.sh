@@ -5,6 +5,10 @@
 set -euo pipefail
 
 export COLUMNS=120
+unset PYTHONHOME PYTHONPATH PERLLIB PERL5LIB LD_LIBRARY_PATH LD_PRELOAD \
+  APPDIR APPIMAGE OWD GSETTINGS_SCHEMA_DIR GI_TYPELIB_PATH GIO_MODULE_DIR \
+  GTK_DATA_PREFIX GTK_THEME GTK_EXE_PREFIX GTK_PATH GTK_IM_MODULE_FILE \
+  GDK_PIXBUF_MODULE_FILE QT_PLUGIN_PATH GST_PLUGIN_SYSTEM_PATH
 
 ROOT_DIR="${1:?root_dir required}"
 RES_DIR="${2:?resources_dir required}"
@@ -31,12 +35,12 @@ MARKER="$APP_DIR/workflow/.pixi/envs/default/.install-complete"
 ENV_BIN="$APP_DIR/workflow/.pixi/envs/default/bin"
 
 if [[ ! -x "$ENV_BIN/python" ]] || [[ ! -f "$MARKER" ]] || [[ "$(cat "$MARKER" 2>/dev/null || true)" != "$LOCK_HASH" ]]; then
-  echo "==> Installing/updating bioinformatics & API runtime via Pixi..."
+  echo "==> Installing/updating bioinformatics & API runtime via Pixi (streaming logs)..."
   cd "$APP_DIR/workflow"
-  if ! COLUMNS=120 "$PIXI_BIN" install --locked -e default; then
+  if ! COLUMNS=120 "$PIXI_BIN" install --locked -e default -v; then
     echo "==> Retrying Pixi install with --link-mode copy..."
     rm -rf "$APP_DIR/workflow/.pixi/envs"
-    COLUMNS=120 "$PIXI_BIN" install --locked -e default --link-mode copy
+    COLUMNS=120 "$PIXI_BIN" install --locked -e default --link-mode copy -v
   fi
   mkdir -p "$(dirname "$MARKER")"
   printf '%s' "$LOCK_HASH" > "$MARKER"

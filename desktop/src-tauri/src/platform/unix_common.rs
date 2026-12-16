@@ -42,7 +42,30 @@ pub fn podman_socket_path() -> PathBuf {
 /// AppImage-bundled libraries do not break host binaries like `curl` or `podman`.
 pub fn host_command(bin: &str) -> Command {
     let mut cmd = Command::new(bin);
-    cmd.env_remove("LD_LIBRARY_PATH").env_remove("LD_PRELOAD");
+    for var in [
+        "LD_LIBRARY_PATH",
+        "LD_PRELOAD",
+        "PYTHONHOME",
+        "PYTHONPATH",
+        "PERLLIB",
+        "PERL5LIB",
+        "APPDIR",
+        "APPIMAGE",
+        "OWD",
+        "GSETTINGS_SCHEMA_DIR",
+        "GI_TYPELIB_PATH",
+        "GIO_MODULE_DIR",
+        "GTK_DATA_PREFIX",
+        "GTK_THEME",
+        "GTK_EXE_PREFIX",
+        "GTK_PATH",
+        "GTK_IM_MODULE_FILE",
+        "GDK_PIXBUF_MODULE_FILE",
+        "QT_PLUGIN_PATH",
+        "GST_PLUGIN_SYSTEM_PATH",
+    ] {
+        cmd.env_remove(var);
+    }
     cmd
 }
 
