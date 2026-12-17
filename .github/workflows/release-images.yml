@@ -1,10 +1,15 @@
 name: Publish OraRaksha GHCR Images
 
-# Triggered on release/dev tags (for Linux & macOS compose runtime) or manually;
-# branch pushes stay disabled so standalone commits don't trigger extra GHCR builds.
+# Reusable workflow for building and pushing GHCR images (`oraraksha-core` & `oraraksha-web`).
+# Invoked in parallel by `release-desktop.yml` on `v*` tag pushes, or manually via `workflow_dispatch`.
 on:
-  push:
-    tags: ["v*"]
+  workflow_call:
+    inputs:
+      image_tag:
+        description: "Tag for the published GHCR images and NUXT_PUBLIC_APP_VERSION"
+        type: string
+        required: false
+        default: ""
   workflow_dispatch:
 
 permissions:
@@ -31,7 +36,7 @@ jobs:
           push: true
           tags: |
             ghcr.io/animesh-workplace/oraraksha-core:latest
-            ghcr.io/animesh-workplace/oraraksha-core:${{ github.ref_name }}
+            ghcr.io/animesh-workplace/oraraksha-core:${{ inputs.image_tag || github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -55,9 +60,9 @@ jobs:
             NUXT_APP_BASE_URL=/
             NUXT_PUBLIC_API_BASE=http://127.0.0.1:8004/api
             NUXT_PUBLIC_DESKTOP_MODE=true
-            NUXT_PUBLIC_APP_VERSION=${{ github.ref_name }}
+            NUXT_PUBLIC_APP_VERSION=${{ inputs.image_tag || github.ref_name }}
           tags: |
             ghcr.io/animesh-workplace/oraraksha-web:latest
-            ghcr.io/animesh-workplace/oraraksha-web:${{ github.ref_name }}
+            ghcr.io/animesh-workplace/oraraksha-web:${{ inputs.image_tag || github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

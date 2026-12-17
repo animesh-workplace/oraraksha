@@ -1,4 +1,4 @@
-name: Build OraRaksha Desktop (Windows & Linux)
+name: Build & Release OraRaksha (Desktop & Images)
 
 # Channel normalization:
 # - Tags containing `-dev` build against `ORARAKSHA_ENV=local`
@@ -23,10 +23,18 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+
+  build-images:
+    needs: [ci]
+    uses: ./.github/workflows/release-images.yml
+    secrets: inherit
+    with:
+      image_tag: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
 
   prepare-release:
     needs: [ci]
