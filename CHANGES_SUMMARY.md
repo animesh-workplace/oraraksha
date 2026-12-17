@@ -168,7 +168,6 @@ Complete redesign of the web frontend UI/UX for OraRaksha, focusing on license m
 1. **Navbar visibility** — User reports navbar not visible / page floating with transparent background on production (`10.10.6.80/oraraksha`). Needs investigation in dev mode.
 2. **Production deployment** — Current production serves old build; needs rebuild/deploy after fixes.
 3. **Desktop build** — After web fixes validated, trigger Windows desktop build (Tauri v2 + WSL2).
-4. **Attribution cleanup** — Remove `Co-Authored-By: Claude Code` from future commits (parallel task initiated).
 
 ---
 

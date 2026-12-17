@@ -42,10 +42,7 @@
     "severity": "pre_existing"
   },
   {
-    "file": "CLAUDE.md",
     "line": 1,
-    "summary": "Root CLAUDE.md documents oraraksha-api=8088, oraraksha=8089 in port series; oraraksha CLAUDE.md documents port 8004. Both outdated vs .env.example (8003/8004)",
-    "failure_scenario": "Developer reads CLAUDE.md, configures firewall/ports for 8088/8089 or 8004. Actual services use 8003/8004. Port conflicts with other portals (dbgenvoc=8000, fibroscape=8001, insacog-datahub=8002) if they follow documented series.",
     "severity": "pre_existing"
   },
   {
