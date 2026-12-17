@@ -19,8 +19,7 @@ Replace this placeholder with a concise description of what this project does, w
 - ...and 33 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
-- ...5 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
-- MANDATORY RELEASE RULE: Always explain all changes clearly to the user and verify desktop builds locally BEFORE pushing anything to GitHub. Never push unannounced.
+- ...6 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
 - Windows desktop architecture (v0.2.0+): dropped Podman completely on Windows in favor of Direct WSL2 ('wsl --import OraRaksha' using lean ~160 MB oraraksha-wsl-rootfs.tar.gz built from deploy/desktop/Dockerfile.wsl). Eliminates Podman, Docker, win-sshproxy.exe, docker-compose.exe, and uvx on...
 - Problem 0 implemented: DesktopConfig (install_root, resources_dir, install_completed) stored in Tauri app_config_dir(); Step 0 mandatory install location picker via tauri-plugin-dialog + DriveType=3 local fixed disk check + >=70 GB (55 GB refs + 15 GB headroom) + write-probe validation; all...
 - Fixed Windows WSL2 bootstrap Problems 1, 2, 3 (v0.2.2): (1) pre-Step-1 stale WSL distro self-heal (wsl --shutdown + --unregister only when ext4.vhdx is missing); (2) Pixi .install-complete marker + rm -rf .pixi/envs + COLUMNS=120 + --link-mode copy fallback; (3) SQLite WAL DB moved to WSL2 ext4...
@@ -35,11 +34,9 @@ Replace this placeholder with a concise description of what this project does, w
 - All host subprocesses spawned from the Linux desktop app must use unix_common::host_command() to scrub LD_LIBRARY_PATH and LD_PRELOAD, preventing AppImage-bundled libraries from shadowing host system libraries (e.g. libnghttp2 for curl, podman, docker, rclone).
 - Linux desktop app now uses a native zero-root Pixi runtime (oraraksha-linux-start.sh / oraraksha-linux-stop.sh + bundled oraraksha-app.tar.gz, pixi, bun, rclone) instead of Docker/Podman containers, eliminating uidmap/newuidmap, policy.json, AppArmor, and pkexec fuse.conf issues across Linux...
 - Gate release-desktop.yml on reusable ci.yml (needs: [ci] on prepare-release) so CI must pass before creating a release or starting any OS build
+- Auto-detect THREADS via nproc (nproc-2 when >4) in oraraksha-linux-start.sh and oraraksha-start.sh, and cap heavy Snakemake rules at RULE_THREADS = THREADS // 2 (when >=4) in workflow/rules/common.smk so Tumor/Normal and Somatic/Germline stages run in parallel
 
 ## Notes
-- TEMPORARY FOR v0.4.0-dev.26 ONLY: Added shiny PRO badge beside Standalone in frontend/app/layouts/default.vue and Pro rclone VFS settings (--vfs-cache-max-size 50G, --vfs-cache-max-age 8760h, --vfs-min-free-space 5G, --dir-cache-time 24h, --attr-timeout 1h, --vfs-read-chunk-size 32M...
-- Commit e516301: Enable Pro rclone VFS caching (50G) and add temporary PRO badge (files: desktop/license-core/src/mount.rs,desktop/src-tauri/src/licensing.rs,frontend/app/layouts/default.vue)
-- Removed Step 3 Workflow Preview DAG from frontend/app/pages/index.vue (moved step (3) badge to Intermediate File Retention); added started_at/finished_at to ProjectSummary in backend/app/api/projects.py and Duration column + live elapsed timer in frontend/app/pages/projects/index.vue
 - Commit a446e95: Remove Step 3 DAG preview and add Duration column to My Analysis table (files: backend/app/api/projects.py,backend/app/schemas/project.py,frontend/app/pages/index.vue,frontend/app/pages/projects/index.vue)
 - Commit f0b703c: Fix mypy variable reuse in list_projects (files: backend/app/api/projects.py)
 - Commit 3931a46: Gate desktop release builds on CI workflow passing first (files: .github/workflows/ci.yml,.github/workflows/release-desktop.yml)
@@ -47,6 +44,9 @@ Replace this placeholder with a concise description of what this project does, w
 - Fixed rclone flag typo in desktop/license-core/src/mount.rs: --vfs-min-free-space -> --vfs-cache-min-free-space (verified against rclone mount --help)
 - Commit 11fe485: Fix rclone flag name: --vfs-cache-min-free-space (files: desktop/license-core/src/mount.rs)
 - Commit 0e353d8: Bump desktop version to 0.5.0 and refresh release notes on tag rebuild (files: .github/workflows/release-desktop.yml,desktop/package.json,desktop/src-tauri/Cargo.lock,desktop/src-tauri/Cargo.toml,desktop/src-tauri/tauri.conf.json)
+- Auto-set WEBKIT_DISABLE_DMABUF_RENDERER=1 in linux.rs pre_init() when NVIDIA driver (/proc/driver/nvidia/version or /sys/module/nvidia) or missing /dev/dri/renderD* is detected, fixing GBM EGL_NOT_INITIALIZED crash on dual-GPU/NVIDIA Ubuntu 22.04+ machines
+- Made WebKitGTK DMABUF GPU acceleration strictly whitelist-based in linux.rs pre_init(): enabled only for pure Intel (0x8086) or AMD (0x1002) local non-SSH systems on Ubuntu >=22.04 with /dev/dri/renderD*; all NVIDIA, dual-GPU, VM/BMC, legacy Ubuntu, and SSH sessions safely disable DMABUF (and...
+- Updated linux.rs GPU selection: native Mesa for Intel/AMD/nouveau, __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json for dual-GPU Intel/AMD + NVIDIA proprietary (verified on nibmg-f2), and WEBKIT_DISABLE_DMABUF_RENDERER=1 for NVIDIA-only proprietary, VMs, legacy Ubuntu...
 
 ## Key files
 - `frontend/app/pages/index.vue`

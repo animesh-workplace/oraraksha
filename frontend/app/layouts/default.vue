@@ -77,13 +77,6 @@ onBeforeUnmount(() => {
             Standalone
           </span>
           <span
-            class="pro-badge relative overflow-hidden inline-flex items-center gap-1 rounded-[8px] bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-amber-950 border border-amber-300/90 px-2 py-0.5 text-[10px] font-extrabold tracking-[0.08em] uppercase shadow-[0_1px_8px_rgba(245,158,11,0.45)] select-none"
-            title="High-speed local VFS cache enabled"
-          >
-            <UIcon name="i-lucide-sparkles" class="h-3 w-3 text-amber-900" />
-            PRO
-          </span>
-          <span
             v-if="config.public.appVersion"
             class="rounded-[8px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 font-mono text-[11px] font-medium"
           >
@@ -186,29 +179,3 @@ onBeforeUnmount(() => {
     </Teleport>
   </div>
 </template>
-
-<style scoped>
-.pro-badge::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    110deg,
-    transparent 25%,
-    rgba(255, 255, 255, 0.65) 50%,
-    transparent 75%
-  );
-  transform: translateX(-120%);
-  animation: pro-shine 3.6s ease-in-out infinite;
-  pointer-events: none;
-}
-
-@keyframes pro-shine {
-  0%, 60% {
-    transform: translateX(-120%);
-  }
-  100% {
-    transform: translateX(120%);
-  }
-}
-</style>

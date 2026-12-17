@@ -19,7 +19,7 @@ if ANALYSIS_MODE == "somatic_tumoronly":
             filt=os.path.join(PROJECT_DIR, "variants", "{prefix}.tumoronly.filtered.vcf.gz"),
             manual=os.path.join(PROJECT_DIR, "variants", "{prefix}.calling.vcf.gz"),
             tbi=os.path.join(PROJECT_DIR, "variants", "{prefix}.calling.vcf.gz.tbi"),
-        threads: THREADS
+        threads: RULE_THREADS
         params:
             heap=JAVA_MAX_HEAP,
             bed=BED_FLAG,
@@ -56,7 +56,7 @@ elif ANALYSIS_MODE == "somatic_paired":
             filt=os.path.join(PROJECT_DIR, "variants", "{prefix}.paired.filtered.vcf.gz"),
             manual=os.path.join(PROJECT_DIR, "variants", "{prefix}.calling.vcf.gz"),
             tbi=os.path.join(PROJECT_DIR, "variants", "{prefix}.calling.vcf.gz.tbi"),
-        threads: THREADS
+        threads: RULE_THREADS
         params:
             heap=JAVA_MAX_HEAP,
             bed=BED_FLAG,

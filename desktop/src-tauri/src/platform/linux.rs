@@ -112,6 +112,72 @@ fn check_min_glibc() -> Result<(), String> {
 
 pub struct LinuxPlatform;
 
+const MESA_EGL_VENDOR: &str = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GpuMode {
+    Native,
+    ForceMesaEgl,
+    DisableDmabuf,
+}
+
+fn has_intel_or_amd(vendors: &[String]) -> bool {
+    vendors
+        .iter()
+        .any(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0x8086" | "0x1002"))
+}
+
+fn is_open_source_gpu_vendors(vendors: &[String]) -> bool {
+    !vendors.is_empty()
+        && vendors.iter().all(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "0x8086" | "0x1002" | "0x10de"
+            )
+        })
+}
+
+fn select_gpu_mode(
+    is_legacy_ubuntu: bool,
+    is_ssh: bool,
+    has_render_node: bool,
+    has_nvidia_prop: bool,
+    has_mesa_egl_json: bool,
+    vendors: &[String],
+) -> GpuMode {
+    if is_legacy_ubuntu || is_ssh || !has_render_node {
+        return GpuMode::DisableDmabuf;
+    }
+    if !has_nvidia_prop && is_open_source_gpu_vendors(vendors) {
+        return GpuMode::Native;
+    }
+    if has_nvidia_prop && has_intel_or_amd(vendors) && has_mesa_egl_json {
+        return GpuMode::ForceMesaEgl;
+    }
+    GpuMode::DisableDmabuf
+}
+
+fn read_drm_vendors() -> Vec<String> {
+    let Ok(entries) = fs::read_dir("/sys/class/drm") else {
+        return Vec::new();
+    };
+    let mut vendors = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with("card") || name.contains('-') {
+            continue;
+        }
+        if let Ok(v) = fs::read_to_string(entry.path().join("device/vendor")) {
+            let trimmed = v.trim().to_string();
+            if !trimmed.is_empty() {
+                vendors.push(trimmed);
+            }
+        }
+    }
+    vendors
+}
+
 impl PlatformOps for LinuxPlatform {
     fn list_drives_and_free_gb(&self) -> Vec<DriveInfo> {
         unix_common::list_drives_and_free_gb()
@@ -314,8 +380,41 @@ impl PlatformOps for LinuxPlatform {
             || os_release.contains("VERSION_ID=\"18.04\"")
             || os_release.contains("UBUNTU_CODENAME=focal")
             || os_release.contains("UBUNTU_CODENAME=bionic");
-        if is_legacy_ubuntu && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        let has_nvidia_prop = Path::new("/proc/driver/nvidia/version").exists()
+            || Path::new("/sys/module/nvidia").exists();
+        let has_render_node = fs::read_dir("/dev/dri")
+            .ok()
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .any(|e| e.file_name().to_string_lossy().starts_with("renderD"))
+            })
+            .unwrap_or(false);
+        let is_ssh = std::env::var_os("SSH_CONNECTION").is_some()
+            || std::env::var_os("SSH_CLIENT").is_some();
+        if is_ssh && std::env::var_os("LIBGL_ALWAYS_SOFTWARE").is_none() {
+            std::env::set_var("LIBGL_ALWAYS_SOFTWARE", "1");
+        }
+        let vendors = read_drm_vendors();
+        match select_gpu_mode(
+            is_legacy_ubuntu,
+            is_ssh,
+            has_render_node,
+            has_nvidia_prop,
+            Path::new(MESA_EGL_VENDOR).is_file(),
+            &vendors,
+        ) {
+            GpuMode::Native => {}
+            GpuMode::ForceMesaEgl => {
+                if std::env::var_os("__EGL_VENDOR_LIBRARY_FILENAMES").is_none() {
+                    std::env::set_var("__EGL_VENDOR_LIBRARY_FILENAMES", MESA_EGL_VENDOR);
+                }
+            }
+            GpuMode::DisableDmabuf => {
+                if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+                    std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+                }
+            }
         }
         if Path::new("/usr/share/glib-2.0/schemas/gschemas.compiled").is_file() {
             std::env::set_var("GSETTINGS_SCHEMA_DIR", "/usr/share/glib-2.0/schemas");
@@ -402,5 +501,25 @@ mod tests {
         assert_eq!(parse_glibc_version("ldd (GNU libc) 2.28\n"), Some((2, 28)));
         assert!(parse_glibc_version("2.28").map(|v| v < MIN_GLIBC).unwrap_or(false));
         assert!(!parse_glibc_version("2.31").map(|v| v < MIN_GLIBC).unwrap_or(true));
+    }
+
+    #[test]
+    fn selects_gpu_mode_across_configurations() {
+        let intel = vec!["0x8086".into()];
+        let amd = vec!["0x1002".into()];
+        let nouveau = vec!["0x10de".into()];
+        let dual = vec!["0x8086".into(), "0x10de".into()];
+        let vm = vec!["0x15ad".into()];
+
+        assert_eq!(select_gpu_mode(false, false, true, false, true, &intel), GpuMode::Native);
+        assert_eq!(select_gpu_mode(false, false, true, false, true, &amd), GpuMode::Native);
+        assert_eq!(select_gpu_mode(false, false, true, false, true, &nouveau), GpuMode::Native);
+        assert_eq!(select_gpu_mode(false, false, true, true, true, &dual), GpuMode::ForceMesaEgl);
+        assert_eq!(select_gpu_mode(false, false, true, true, false, &dual), GpuMode::DisableDmabuf);
+        assert_eq!(select_gpu_mode(false, false, true, true, true, &nouveau), GpuMode::DisableDmabuf);
+        assert_eq!(select_gpu_mode(false, false, true, false, true, &vm), GpuMode::DisableDmabuf);
+        assert_eq!(select_gpu_mode(true, false, true, false, true, &intel), GpuMode::DisableDmabuf);
+        assert_eq!(select_gpu_mode(false, true, true, false, true, &intel), GpuMode::DisableDmabuf);
+        assert_eq!(select_gpu_mode(false, false, false, false, true, &intel), GpuMode::DisableDmabuf);
     }
 }

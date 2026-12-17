@@ -28,7 +28,7 @@ if ANALYSIS_MODE == "germline":
             passed=os.path.join(PROJECT_DIR, "variants", "{prefix}.germline.pass.vcf.gz"),
             manual=os.path.join(PROJECT_DIR, "variants", "{prefix}.calling.vcf.gz"),
             tbi=os.path.join(PROJECT_DIR, "variants", "{prefix}.calling.vcf.gz.tbi"),
-        threads: THREADS
+        threads: RULE_THREADS
         params:
             heap=JAVA_MAX_HEAP,
             bed=BED_FLAG,
@@ -64,7 +64,7 @@ elif ANALYSIS_MODE in ("somatic_paired", "somatic_tumoronly"):
             passed=os.path.join(PROJECT_DIR, "variants", "{prefix}.germline.pass.vcf.gz"),
             manual=os.path.join(PROJECT_DIR, "variants", "{prefix}.germline.calling.vcf.gz"),
             tbi=os.path.join(PROJECT_DIR, "variants", "{prefix}.germline.calling.vcf.gz.tbi"),
-        threads: THREADS
+        threads: RULE_THREADS
         params:
             heap=JAVA_MAX_HEAP,
             bed=BED_FLAG,

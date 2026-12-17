@@ -30,7 +30,7 @@ rule annovar_annotate:
         vcf=os.path.join(PROJECT_DIR, "variants", "{prefix}.calling.vcf.gz"),
     output:
         ann_vcf=os.path.join(PROJECT_DIR, "annovar", "{prefix}_annotated.hg38_multianno.vcf"),
-    threads: THREADS
+    threads: RULE_THREADS
     params:
         a_in=os.path.join(PROJECT_DIR, "annovar", "{prefix}.annovar_in.vcf"),
         out_prefix=os.path.join(PROJECT_DIR, "annovar", "{prefix}_annotated"),
@@ -101,7 +101,7 @@ if ANALYSIS_MODE in ("somatic_paired", "somatic_tumoronly"):
             vcf=os.path.join(PROJECT_DIR, "variants", "{prefix}.germline.calling.vcf.gz"),
         output:
             ann_vcf=os.path.join(PROJECT_DIR, "annovar", "{prefix}_germline_annotated.hg38_multianno.vcf"),
-        threads: THREADS
+        threads: RULE_THREADS
         params:
             a_in=os.path.join(PROJECT_DIR, "annovar", "{prefix}.germline.annovar_in.vcf"),
             out_prefix=os.path.join(PROJECT_DIR, "annovar", "{prefix}_germline_annotated"),

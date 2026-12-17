@@ -71,7 +71,9 @@ export WORKFLOW_DIR="/app/workflow"
 export RESOURCES_DIR="/app/resources"
 export HOST_HOME="/mnt/c/Users"
 export TMPDIR="/app/data/.tmp"
-export THREADS="${THREADS:-4}"
+AUTO_THREADS="$(nproc 2>/dev/null || echo 4)"
+if [ "$AUTO_THREADS" -gt 4 ]; then AUTO_THREADS=$((AUTO_THREADS - 2)); fi
+export THREADS="${THREADS:-$AUTO_THREADS}"
 export JAVA_MAX_HEAP="${JAVA_MAX_HEAP:-8g}"
 
 LOG_DIR="$BASE_DIR/data/.tmp"

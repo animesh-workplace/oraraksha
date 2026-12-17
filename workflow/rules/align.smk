@@ -11,7 +11,7 @@ rule bwa_align:
     output:
         bam=os.path.join(PROJECT_DIR, "bams", "{sample}.sorted.bam"),
         bai=os.path.join(PROJECT_DIR, "bams", "{sample}.sorted.bam.bai"),
-    threads: THREADS
+    threads: RULE_THREADS
     params:
         bwa_threads=lambda wc, threads: max(1, threads - 1) if threads > 1 else 1,
         sort_threads=lambda wc, threads: max(1, threads // 4) if threads > 1 else 1,

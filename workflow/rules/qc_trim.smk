@@ -49,7 +49,7 @@ rule trim_pe:
         r1u=os.path.join(PROJECT_DIR, "trimmed", "{sample}_R1_unpaired.fastq.gz"),
         r2p=os.path.join(PROJECT_DIR, "trimmed", "{sample}_R2_paired.fastq.gz"),
         r2u=os.path.join(PROJECT_DIR, "trimmed", "{sample}_R2_unpaired.fastq.gz"),
-    threads: THREADS
+    threads: RULE_THREADS
     params:
         heap=JAVA_MAX_HEAP,
     shell:

@@ -17,7 +17,10 @@ PROJECT_DIR = os.path.abspath(config["project_dir"])
 RESOURCES_DIR = os.path.abspath(config["resources_dir"])
 ANALYSIS_MODE = config.get("analysis_mode", "somatic_paired")
 PROJECT_NAME = config.get("project_name", "OraRaksha Project")
-THREADS = int(config.get("threads", 8))
+THREADS = max(1, int(config.get("threads", 8)))
+# Cap per-rule threads at half of total cores when >=4 cores are available so
+# independent Tumor/Normal and Somatic/Germline rules run concurrently.
+RULE_THREADS = max(1, THREADS // 2) if THREADS >= 4 else THREADS
 JAVA_MAX_HEAP = config.get("java_max_heap", "16g")
 
 REF_GENOME = os.path.join(RESOURCES_DIR, "hg38", "GRCh38.p14.genome.fa")
