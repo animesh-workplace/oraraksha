@@ -50,9 +50,6 @@ chmod +x "$RES_DIR/mapinsights/"* 2>/dev/null || true
 chmod +x "$RES_DIR/annovar/"* 2>/dev/null || true
 
 export PATH="$ENV_BIN:$RES_DIR/annovar:$ROOT_DIR/bin:$PATH"
-if [[ -x "$ENV_BIN/perl" ]]; then
-  export PERL5LIB="$("$ENV_BIN/perl" -e 'print join(":", grep { -d $_ } @INC)')"
-fi
 export PYTHONPATH="$APP_DIR/backend:$APP_DIR/packages/oraraksha-workflow-core/src"
 export API_PREFIX="/api"
 export COOKIE_PATH="/"

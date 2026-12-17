@@ -65,6 +65,51 @@ fn ensure_app_extracted(app: &AppHandle, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+const MIN_GLIBC: (u32, u32) = (2, 31);
+
+fn parse_glibc_version(raw: &str) -> Option<(u32, u32)> {
+    // Handles both `getconf GNU_LIBC_VERSION` ("glibc 2.39") and `ldd --version` ("ldd (Ubuntu GLIBC 2.35-0ubuntu3.8) 2.35")
+    let first_line = raw.lines().next()?.trim();
+    for tok in first_line.split_whitespace().rev() {
+        let mut parts = tok.split('.');
+        let (Some(maj_s), Some(min_s)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let min_digits: String = min_s.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let (Ok(maj), Ok(min)) = (maj_s.parse::<u32>(), min_digits.parse::<u32>()) {
+            return Some((maj, min));
+        }
+    }
+    None
+}
+
+fn check_min_glibc() -> Result<(), String> {
+    let out = unix_common::host_command("getconf")
+        .arg("GNU_LIBC_VERSION")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .or_else(|| {
+            unix_common::host_command("ldd")
+                .arg("--version")
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        });
+    if let Some(raw) = out {
+        if let Some((maj, min)) = parse_glibc_version(&raw) {
+            if (maj, min) < MIN_GLIBC {
+                return Err(format!(
+                    "Unsupported Linux system: glibc {maj}.{min} detected, but OraRaksha requires glibc {}.{} or newer (e.g. Ubuntu 20.04+, Debian 11+, RHEL 9+, Fedora, or Arch).",
+                    MIN_GLIBC.0, MIN_GLIBC.1
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub struct LinuxPlatform;
 
 impl PlatformOps for LinuxPlatform {
@@ -163,7 +208,11 @@ impl PlatformOps for LinuxPlatform {
     }
 
     fn bootstrap(&self, app: &AppHandle) -> Result<String, String> {
-        emit_step(app, 1, "active", "Checking access key...");
+        emit_step(app, 1, "active", "Checking system compatibility & access key...");
+        if let Err(e) = check_min_glibc() {
+            emit_step(app, 1, "error", &e);
+            return Err(e);
+        }
         let lic = match licensing::ensure() {
             Ok(l) => l,
             Err(e) => {
@@ -336,5 +385,22 @@ impl PlatformOps for LinuxPlatform {
             }
         }
         licensing::unix_unmount();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_getconf_and_ldd_glibc_versions() {
+        assert_eq!(parse_glibc_version("glibc 2.39\n"), Some((2, 39)));
+        assert_eq!(
+            parse_glibc_version("ldd (Ubuntu GLIBC 2.31-0ubuntu9.16) 2.31\nCopyright..."),
+            Some((2, 31))
+        );
+        assert_eq!(parse_glibc_version("ldd (GNU libc) 2.28\n"), Some((2, 28)));
+        assert!(parse_glibc_version("2.28").map(|v| v < MIN_GLIBC).unwrap_or(false));
+        assert!(!parse_glibc_version("2.31").map(|v| v < MIN_GLIBC).unwrap_or(true));
     }
 }
