@@ -82,10 +82,10 @@ def list_projects(
     out: list[ProjectSummary] = []
     for r in rows:
         item = ProjectSummary.model_validate(r)
-        jr = latest_runs.get(r.id)
-        if jr is not None:
-            item.started_at = jr.started_at
-            item.finished_at = jr.finished_at
+        run = latest_runs.get(r.id)
+        if run is not None:
+            item.started_at = run.started_at
+            item.finished_at = run.finished_at
         out.append(item)
     return out
 
