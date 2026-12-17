@@ -19,8 +19,7 @@ Replace this placeholder with a concise description of what this project does, w
 - ...and 33 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
-- ...4 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
-- Two separate container environments: deploy/standalone/compose.yml stays untouched for NIBMG server (/oraraksha/ behind nibmg-nginx), while deploy/desktop/compose.yml + desktop/ Tauri v2 launcher use pre-built GHCR images (ghcr.io/animesh-workplace/oraraksha-{core,web}) at '/' root and public HF...
+- ...5 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
 - MANDATORY RELEASE RULE: Always explain all changes clearly to the user and verify desktop builds locally BEFORE pushing anything to GitHub. Never push unannounced.
 - Windows desktop architecture (v0.2.0+): dropped Podman completely on Windows in favor of Direct WSL2 ('wsl --import OraRaksha' using lean ~160 MB oraraksha-wsl-rootfs.tar.gz built from deploy/desktop/Dockerfile.wsl). Eliminates Podman, Docker, win-sshproxy.exe, docker-compose.exe, and uvx on...
 - Problem 0 implemented: DesktopConfig (install_root, resources_dir, install_completed) stored in Tauri app_config_dir(); Step 0 mandatory install location picker via tauri-plugin-dialog + DriveType=3 local fixed disk check + >=70 GB (55 GB refs + 15 GB headroom) + write-probe validation; all...
@@ -35,10 +34,9 @@ Replace this placeholder with a concise description of what this project does, w
 - Added four targeted-panel clinician charts in ResultStatsGrid.vue + backend/app/services/standalone.py: Target Coverage QC (reusing _parse_mapinsights), VAF vs. Read Depth scatter (Somatic vs. Germline), Clinical Significance (ClinVar CLNSIG Somatic vs. Germline), and Cohort OncoPrint matrix.
 - All host subprocesses spawned from the Linux desktop app must use unix_common::host_command() to scrub LD_LIBRARY_PATH and LD_PRELOAD, preventing AppImage-bundled libraries from shadowing host system libraries (e.g. libnghttp2 for curl, podman, docker, rclone).
 - Linux desktop app now uses a native zero-root Pixi runtime (oraraksha-linux-start.sh / oraraksha-linux-stop.sh + bundled oraraksha-app.tar.gz, pixi, bun, rclone) instead of Docker/Podman containers, eliminating uidmap/newuidmap, policy.json, AppArmor, and pkexec fuse.conf issues across Linux...
+- Gate release-desktop.yml on reusable ci.yml (needs: [ci] on prepare-release) so CI must pass before creating a release or starting any OS build
 
 ## Notes
-- Commit 5fdd532: Fix Ubuntu 24.04 titlebar buttons, UTC timing, table pagination, and resume/error DAG states (files: backend/app/api/jobs.py,backend/app/api/standalone.py,backend/app/services/runner.py,backend/app/services/standalone.py,backend/tests/test_standalone.py,desktop/src-tauri/Cargo.lock)
-- Commit 1333c4c: Mark stopped DAG stages failed and center running spinner inner dot (files: backend/app/services/standalone.py,backend/tests/test_standalone.py,frontend/app/components/WorkflowLinkerGraph.vue)
 - Removed PERL5LIB export from oraraksha-linux-start.sh so host /usr/bin/perl never loads Pixi Perl 5.44.0 XS modules. Also verified resources/mapinsights/mapinsights requires GLIBC_2.34 (fails on Ubuntu 20.04 GLIBC_2.31 unless rebuilt for <=2.31 or statically).
 - Commit c09eda8: Check Linux glibc >= 2.31 at bootstrap and remove PERL5LIB override (files: deploy/desktop/oraraksha-linux-start.sh,desktop/src-tauri/src/platform/linux.rs)
 - Scrubbed R_HOME, R_LIBS, R_LIBS_USER, R_LIBS_SITE, R_ENVIRON, R_ENVIRON_USER, R_PROFILE, R_PROFILE_USER, JAVA_HOME, _JAVA_OPTIONS, CONDA_PREFIX, CONDA_DEFAULT_ENV, VIRTUAL_ENV and exported R_LIBS_USER="" in deploy/desktop/oraraksha-linux-start.sh
@@ -47,19 +45,21 @@ Replace this placeholder with a concise description of what this project does, w
 - TEMPORARY FOR v0.4.0-dev.26 ONLY: Added shiny PRO badge beside Standalone in frontend/app/layouts/default.vue and Pro rclone VFS settings (--vfs-cache-max-size 50G, --vfs-cache-max-age 8760h, --vfs-min-free-space 5G, --dir-cache-time 24h, --attr-timeout 1h, --vfs-read-chunk-size 32M...
 - Commit e516301: Enable Pro rclone VFS caching (50G) and add temporary PRO badge (files: desktop/license-core/src/mount.rs,desktop/src-tauri/src/licensing.rs,frontend/app/layouts/default.vue)
 - Removed Step 3 Workflow Preview DAG from frontend/app/pages/index.vue (moved step (3) badge to Intermediate File Retention); added started_at/finished_at to ProjectSummary in backend/app/api/projects.py and Duration column + live elapsed timer in frontend/app/pages/projects/index.vue
+- Commit a446e95: Remove Step 3 DAG preview and add Duration column to My Analysis table (files: backend/app/api/projects.py,backend/app/schemas/project.py,frontend/app/pages/index.vue,frontend/app/pages/projects/index.vue)
+- Commit f0b703c: Fix mypy variable reuse in list_projects (files: backend/app/api/projects.py)
 
 ## Key files
-- `desktop/src-tauri/src/main.rs`
 - `frontend/app/pages/index.vue`
+- `desktop/src-tauri/src/main.rs`
 - `.github/workflows/release-desktop.yml`
 - `desktop/src-tauri/tauri.conf.json`
 - `deploy/desktop/compose.yml`
 - `desktop/src-tauri/src/licensing.rs`
 - `desktop/src-tauri/Cargo.lock`
 - `deploy/standalone/compose.yml`
+- `desktop/ui/index.html`
 - `desktop/package.json`
 - `desktop/src-tauri/Cargo.toml`
-- `desktop/ui/index.html`
 - `deploy/desktop/oraraksha-start.sh`
 - `desktop/src-tauri/src/platform/linux.rs`
 - `frontend/app/layouts/default.vue`

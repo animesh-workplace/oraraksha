@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, standalone]
   pull_request:
+  workflow_call:
 
 jobs:
   workflow-core-matrix:

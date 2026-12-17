@@ -25,7 +25,11 @@ permissions:
   contents: write
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   prepare-release:
+    needs: [ci]
     runs-on: ubuntu-latest
     permissions:
       contents: write
