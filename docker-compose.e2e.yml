@@ -1,0 +1,91 @@
+# E2E CI overlay for `docker-compose.yml`:
+# - Adds a local RustFS S3/STS service so license activation & STS credential minting run end-to-end.
+# - Injects shared LICENSE_SIGNING_KEY, RUSTFS_*, and generated `.env.admin` into api + worker.
+# - Serves `web` at `/` on 127.0.0.1:8003 for Playwright UI tests.
+services:
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    container_name: oraraksha-e2e-rustfs
+    profiles: ["full"]
+    command: ["/data"]
+    environment:
+      RUSTFS_ACCESS_KEY: "${RUSTFS_STS_ACCESS_KEY:-e2e-rustfs-access}"
+      RUSTFS_SECRET_KEY: "${RUSTFS_STS_SECRET_KEY:-e2e-rustfs-secret-key-2026}"
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "false"
+    ports:
+      - "127.0.0.1:9000:9000"
+    networks:
+      - oraraksha-standalone-net
+    tmpfs:
+      - /data:rw,nosuid,nodev,size=256m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9000/health || nc -z 127.0.0.1 9000"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  api:
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.admin
+        required: false
+    environment:
+      MIN_FREE_GB_TO_START: "${MIN_FREE_GB_TO_START:-2}"
+      LICENSE_SIGNING_KEY: "${LICENSE_SIGNING_KEY:?LICENSE_SIGNING_KEY must be set to 64 hex chars}"
+      RUSTFS_ENDPOINT: "http://rustfs:9000"
+      RUSTFS_STS_ACCESS_KEY: "${RUSTFS_STS_ACCESS_KEY:-e2e-rustfs-access}"
+      RUSTFS_STS_SECRET_KEY: "${RUSTFS_STS_SECRET_KEY:-e2e-rustfs-secret-key-2026}"
+      RUSTFS_BUCKET: "${RUSTFS_BUCKET:-oraraksha-e2e}"
+      ALLOWED_ORIGINS: "http://127.0.0.1:8003,http://127.0.0.1:8006,http://localhost:8003,http://localhost:8006"
+    depends_on:
+      api-init:
+        condition: service_completed_successfully
+      rustfs:
+        condition: service_healthy
+
+  worker:
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.admin
+        required: false
+    environment:
+      MIN_FREE_GB_TO_START: "${MIN_FREE_GB_TO_START:-2}"
+      LICENSE_SIGNING_KEY: "${LICENSE_SIGNING_KEY:?LICENSE_SIGNING_KEY must be set to 64 hex chars}"
+      RUSTFS_ENDPOINT: "http://rustfs:9000"
+      RUSTFS_STS_ACCESS_KEY: "${RUSTFS_STS_ACCESS_KEY:-e2e-rustfs-access}"
+      RUSTFS_STS_SECRET_KEY: "${RUSTFS_STS_SECRET_KEY:-e2e-rustfs-secret-key-2026}"
+      RUSTFS_BUCKET: "${RUSTFS_BUCKET:-oraraksha-e2e}"
+
+  web:
+    build:
+      args:
+        NUXT_APP_BASE_URL: "/"
+        NUXT_PUBLIC_API_BASE: "/api"
+    environment:
+      NUXT_APP_BASE_URL: "/"
+      NUXT_PUBLIC_API_BASE: "/api"
+      NUXT_PUBLIC_WS_ORIGIN: "ws://127.0.0.1:8004"
+      NUXT_PUBLIC_STANDALONE_MODE: "true"
+      API_INTERNAL_ORIGIN: "http://api:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "bun -e \"fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  admin-ui:
+    build:
+      args:
+        NUXT_APP_BASE_URL: "/admin/"
+        NUXT_PUBLIC_API_BASE: "http://127.0.0.1:8004/api"
+    environment:
+      NUXT_APP_BASE_URL: "/admin/"
+      NUXT_PUBLIC_API_BASE: "http://127.0.0.1:8004/api"
+    healthcheck:
+      test: ["CMD-SHELL", "bun -e \"fetch('http://127.0.0.1:3000/admin/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
