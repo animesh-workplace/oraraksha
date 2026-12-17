@@ -1,6 +1,6 @@
 # projectmem - oraraksha
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-17_
 
 ## Project purpose
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
@@ -37,8 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Linux desktop app now uses a native zero-root Pixi runtime (oraraksha-linux-start.sh / oraraksha-linux-stop.sh + bundled oraraksha-app.tar.gz, pixi, bun, rclone) instead of Docker/Podman containers, eliminating uidmap/newuidmap, policy.json, AppArmor, and pkexec fuse.conf issues across Linux...
 
 ## Notes
-- Commit 6bcdd34: fix(linux): pass dynamic WS/API/HTTP ports to desktop frontend runtime (files: deploy/desktop/oraraksha-linux-start.sh)
-- Fixed Ubuntu 20.04 WebKitGTK crash (Could not create GBM EGL display: EGL_NOT_INITIALIZED) by setting WEBKIT_DISABLE_DMABUF_RENDERER=1 in LinuxPlatform::pre_init(), and fixed Ubuntu 24.04 Wayland AppImage dock icon by installing org.nibmg.oraraksha.png + org.nibmg.oraraksha.desktop with...
 - Commit c936d5a: fix(linux): disable WebKit DMABUF on legacy Mesa and register AppImage Wayland icon (files: desktop/src-tauri/src/main.rs,desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/src/platform/mod.rs)
 - Scoped WEBKIT_DISABLE_DMABUF_RENDERER=1 in LinuxPlatform::pre_init() to legacy Ubuntu (18.04/20.04) so modern Linux keeps GPU WebKit compositing. Removed AppImage GSETTINGS_SCHEMA_DIR when host schemas exist so Ubuntu 24.04 shows minimize/maximize/close titlebar buttons. Disabled DAG node...
 - Commit 7bf0de6: fix(linux,ui): scope WebKit DMABUF disable to legacy Ubuntu, restore titlebar buttons, and optimize DAG (files: desktop/src-tauri/src/platform/linux.rs,desktop/src-tauri/tauri.linux.conf.json,frontend/app/assets/css/main.css,frontend/app/components/WorkflowLinkerGraph.vue)
@@ -47,6 +45,8 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit 5fdd532: Fix Ubuntu 24.04 titlebar buttons, UTC timing, table pagination, and resume/error DAG states (files: backend/app/api/jobs.py,backend/app/api/standalone.py,backend/app/services/runner.py,backend/app/services/standalone.py,backend/tests/test_standalone.py,desktop/src-tauri/Cargo.lock)
 - Commit 1333c4c: Mark stopped DAG stages failed and center running spinner inner dot (files: backend/app/services/standalone.py,backend/tests/test_standalone.py,frontend/app/components/WorkflowLinkerGraph.vue)
 - Removed PERL5LIB export from oraraksha-linux-start.sh so host /usr/bin/perl never loads Pixi Perl 5.44.0 XS modules. Also verified resources/mapinsights/mapinsights requires GLIBC_2.34 (fails on Ubuntu 20.04 GLIBC_2.31 unless rebuilt for <=2.31 or statically).
+- Commit c09eda8: Check Linux glibc >= 2.31 at bootstrap and remove PERL5LIB override (files: deploy/desktop/oraraksha-linux-start.sh,desktop/src-tauri/src/platform/linux.rs)
+- Scrubbed R_HOME, R_LIBS, R_LIBS_USER, R_LIBS_SITE, R_ENVIRON, R_ENVIRON_USER, R_PROFILE, R_PROFILE_USER, JAVA_HOME, _JAVA_OPTIONS, CONDA_PREFIX, CONDA_DEFAULT_ENV, VIRTUAL_ENV and exported R_LIBS_USER="" in deploy/desktop/oraraksha-linux-start.sh
 
 ## Key files
 - `desktop/src-tauri/src/main.rs`
@@ -58,17 +58,17 @@ Replace this placeholder with a concise description of what this project does, w
 - `desktop/src-tauri/src/licensing.rs`
 - `deploy/standalone/compose.yml`
 - `desktop/ui/index.html`
-- `desktop/src-tauri/Cargo.toml`
 - `desktop/package.json`
+- `desktop/src-tauri/Cargo.toml`
 - `deploy/desktop/oraraksha-start.sh`
 - `desktop/src-tauri/src/platform/linux.rs`
 - `deploy/desktop/Dockerfile.wsl`
 - `frontend/app/layouts/default.vue`
 - `deploy/standalone/compose.dev.yml`
+- `deploy/desktop/oraraksha-linux-start.sh`
 - `backend/app/services/standalone.py`
 - `desktop/src-tauri/capabilities/default.json`
 - `frontend/app/pages/projects/[id]/index.vue`
-- `deploy/desktop/oraraksha-linux-start.sh`
 
 ## Open questions
 - None logged yet.
