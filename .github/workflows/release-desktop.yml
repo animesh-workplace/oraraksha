@@ -70,8 +70,11 @@ jobs:
             cat /tmp/release_notes.md
             echo "EOF_NOTES"
           } >> "$GITHUB_OUTPUT"
-          gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "${{ github.repository }}" --title "$TITLE" --notes-file /tmp/release_notes.md
+          else
             gh release create "$TAG" --repo "${{ github.repository }}" --prerelease --title "$TITLE" --notes-file /tmp/release_notes.md
+          fi
 
   build-wsl-rootfs:
     needs: [prepare-release]

@@ -37,8 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Gate release-desktop.yml on reusable ci.yml (needs: [ci] on prepare-release) so CI must pass before creating a release or starting any OS build
 
 ## Notes
-- Commit a557508: Scrub host R, Java, and Conda env variables in Linux startup script (files: deploy/desktop/oraraksha-linux-start.sh)
-- Bumped rclone CACHE_MAX from 10G to 50G in desktop/src-tauri/src/licensing.rs and added --dir-cache-time 24h, --attr-timeout 1h, --vfs-read-chunk-size 32M, --vfs-read-ahead 128M in desktop/license-core/src/mount.rs
 - TEMPORARY FOR v0.4.0-dev.26 ONLY: Added shiny PRO badge beside Standalone in frontend/app/layouts/default.vue and Pro rclone VFS settings (--vfs-cache-max-size 50G, --vfs-cache-max-age 8760h, --vfs-min-free-space 5G, --dir-cache-time 24h, --attr-timeout 1h, --vfs-read-chunk-size 32M...
 - Commit e516301: Enable Pro rclone VFS caching (50G) and add temporary PRO badge (files: desktop/license-core/src/mount.rs,desktop/src-tauri/src/licensing.rs,frontend/app/layouts/default.vue)
 - Removed Step 3 Workflow Preview DAG from frontend/app/pages/index.vue (moved step (3) badge to Intermediate File Retention); added started_at/finished_at to ProjectSummary in backend/app/api/projects.py and Duration column + live elapsed timer in frontend/app/pages/projects/index.vue
@@ -47,6 +45,8 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit 3931a46: Gate desktop release builds on CI workflow passing first (files: .github/workflows/ci.yml,.github/workflows/release-desktop.yml)
 - Commit 20064dc: Pause macos-latest in CI workflow-core matrix (files: .github/workflows/ci.yml)
 - Fixed rclone flag typo in desktop/license-core/src/mount.rs: --vfs-min-free-space -> --vfs-cache-min-free-space (verified against rclone mount --help)
+- Commit 11fe485: Fix rclone flag name: --vfs-cache-min-free-space (files: desktop/license-core/src/mount.rs)
+- Commit 0e353d8: Bump desktop version to 0.5.0 and refresh release notes on tag rebuild (files: .github/workflows/release-desktop.yml,desktop/package.json,desktop/src-tauri/Cargo.lock,desktop/src-tauri/Cargo.toml,desktop/src-tauri/tauri.conf.json)
 
 ## Key files
 - `frontend/app/pages/index.vue`
@@ -54,11 +54,11 @@ Replace this placeholder with a concise description of what this project does, w
 - `.github/workflows/release-desktop.yml`
 - `desktop/src-tauri/tauri.conf.json`
 - `deploy/desktop/compose.yml`
-- `desktop/src-tauri/src/licensing.rs`
 - `desktop/src-tauri/Cargo.lock`
-- `deploy/standalone/compose.yml`
-- `desktop/src-tauri/Cargo.toml`
+- `desktop/src-tauri/src/licensing.rs`
 - `desktop/package.json`
+- `desktop/src-tauri/Cargo.toml`
+- `deploy/standalone/compose.yml`
 - `desktop/ui/index.html`
 - `deploy/desktop/oraraksha-start.sh`
 - `desktop/src-tauri/src/platform/linux.rs`
