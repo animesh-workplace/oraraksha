@@ -81,7 +81,7 @@ pub fn rclone_mount_opts(
         s.cache_max.to_string(),
         "--vfs-cache-max-age".into(),
         "8760h".into(),
-        "--vfs-min-free-space".into(),
+        "--vfs-cache-min-free-space".into(),
         "5G".into(),
         "--dir-cache-time".into(),
         "24h".into(),
