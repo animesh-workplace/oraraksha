@@ -9,7 +9,7 @@ from oraraksha_workflow_core.samplesheet import detect_pairs, list_fastqs, pair_
 from sqlalchemy import select
 
 from app.auth.deps import AuthPrincipal, CurrentUserDep, DbDep
-from app.db.models import Project, User
+from app.db.models import JobRun, Project, User
 from app.schemas.project import (
     ProjectCreate,
     ProjectDetail,
@@ -71,7 +71,23 @@ def list_projects(
     if started_only:
         stmt = stmt.where(Project.status != "created")
     rows = db.execute(stmt).scalars().all()
-    return [ProjectSummary.model_validate(r) for r in rows]
+    if not rows:
+        return []
+    pids = [r.id for r in rows]
+    latest_runs: dict[int, JobRun] = {}
+    for jr in db.execute(
+        select(JobRun).where(JobRun.project_id.in_(pids)).order_by(JobRun.id.asc())
+    ).scalars():
+        latest_runs[jr.project_id] = jr
+    out: list[ProjectSummary] = []
+    for r in rows:
+        item = ProjectSummary.model_validate(r)
+        jr = latest_runs.get(r.id)
+        if jr is not None:
+            item.started_at = jr.started_at
+            item.finished_at = jr.finished_at
+        out.append(item)
+    return out
 
 
 @router.post("", response_model=ProjectSummary, status_code=status.HTTP_201_CREATED)

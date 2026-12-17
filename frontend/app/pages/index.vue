@@ -1172,12 +1172,12 @@ onBeforeUnmount(() => {
             </UCard>
           </div>
 
-          <!-- Step 3: Workflow Preview & Retention + Launch -->
+          <!-- Step 3: Retention & Launch -->
           <div
             v-if="currentStep === 3 && verifyResult?.ok"
             class="space-y-4 animate-fade-in"
           >
-            <!-- Workflow DAG Preview -->
+            <!-- Retention Policy Selection -->
             <UCard
               class="border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             >
@@ -1189,24 +1189,6 @@ onBeforeUnmount(() => {
                     class="inline-flex h-6 w-6 items-center justify-center rounded-[8px] bg-slate-100 font-mono text-[11px] font-bold text-slate-700 dark:bg-white/15 dark:text-slate-100"
                     >3</span
                   >
-                  <span class="font-semibold text-base">Workflow Preview</span>
-                </div>
-              </template>
-              <WorkflowLinkerGraph
-                :nodes="verifyResult.dag.nodes"
-                :edges="verifyResult.dag.edges"
-                preview-mode
-              />
-            </UCard>
-
-            <!-- Retention Policy Selection -->
-            <UCard
-              class="border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-            >
-              <template #header>
-                <div
-                  class="flex items-center gap-2.5 text-slate-900 dark:text-slate-100"
-                >
                   <span class="font-semibold text-base"
                     >Intermediate File Retention</span
                   >

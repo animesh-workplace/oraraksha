@@ -11,6 +11,8 @@ interface ProjectSummary {
   progress_pct: number
   current_stage?: string | null
   created_at: string
+  started_at?: string | null
+  finished_at?: string | null
 }
 
 const projects = ref<ProjectSummary[]>([])
@@ -19,6 +21,8 @@ const search = ref('')
 const deletingId = ref<number | null>(null)
 const page = ref(1)
 const pageSize = ref(10)
+const nowTick = ref(Date.now())
+let tickTimer: ReturnType<typeof setInterval> | null = null
 
 watch([search, pageSize], () => {
   page.value = 1
@@ -35,7 +39,21 @@ async function loadProjects() {
   }
 }
 
-onMounted(loadProjects)
+onMounted(() => {
+  loadProjects()
+  tickTimer = setInterval(() => {
+    if (projects.value.some((p) => p.status === 'running' || p.status === 'queued')) {
+      nowTick.value = Date.now()
+    }
+  }, 1000)
+})
+
+onBeforeUnmount(() => {
+  if (tickTimer) {
+    clearInterval(tickTimer)
+    tickTimer = null
+  }
+})
 
 const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
@@ -150,6 +168,26 @@ function formatDate(iso: string) {
     return iso
   }
 }
+
+function formatDuration(p: ProjectSummary): string {
+  if (!p.started_at) return '—'
+  const startMs = parseUtcDate(p.started_at).getTime()
+  if (Number.isNaN(startMs)) return '—'
+  const isActive = p.status === 'running' || p.status === 'queued'
+  const endMs = p.finished_at
+    ? parseUtcDate(p.finished_at).getTime()
+    : isActive
+      ? nowTick.value
+      : NaN
+  if (Number.isNaN(endMs)) return '—'
+  const totalSec = Math.max(0, Math.floor((endMs - startMs) / 1000))
+  const h = Math.floor(totalSec / 3600)
+  const m = Math.floor((totalSec % 3600) / 60)
+  const s = totalSec % 60
+  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`
+  if (m > 0) return `${m}m ${String(s).padStart(2, '0')}s`
+  return `${s}s`
+}
 </script>
 
 <template>
@@ -202,6 +240,7 @@ function formatDate(iso: string) {
               <th class="py-3.5 px-4">Status</th>
               <th class="py-3.5 px-4">Progress</th>
               <th class="py-3.5 px-4">Started</th>
+              <th class="py-3.5 px-4">Duration</th>
               <th class="py-3.5 pl-4 pr-6 text-right">Actions</th>
             </tr>
           </thead>
@@ -277,7 +316,12 @@ function formatDate(iso: string) {
 
               <!-- Started Timestamp -->
               <td class="py-4 px-4 whitespace-nowrap text-xs font-mono text-slate-500">
-                {{ formatDate(p.created_at) }}
+                {{ formatDate(p.started_at || p.created_at) }}
+              </td>
+
+              <!-- Analysis Duration -->
+              <td class="py-4 px-4 whitespace-nowrap text-xs font-mono text-slate-600 dark:text-slate-300">
+                {{ formatDuration(p) }}
               </td>
 
               <!-- Actions -->

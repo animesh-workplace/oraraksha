@@ -37,8 +37,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Linux desktop app now uses a native zero-root Pixi runtime (oraraksha-linux-start.sh / oraraksha-linux-stop.sh + bundled oraraksha-app.tar.gz, pixi, bun, rclone) instead of Docker/Podman containers, eliminating uidmap/newuidmap, policy.json, AppArmor, and pkexec fuse.conf issues across Linux...
 
 ## Notes
-- Fixed Ubuntu 24.04 AppImage missing minimize/maximize titlebar buttons: pre_init now sets GSETTINGS_SCHEMA_DIR=/usr/share/glib-2.0/schemas (instead of unsetting it, which allowed XDG_DATA_DIRS APPDIR schemas to win) and on_setup sets gtk-decoration-layout on gtk::Settings::default() from host...
-- Fixed UTC timestamp parsing for SQLite naive datetimes in My Analysis table and results elapsed timer, added table pagination, hid Resume button on completed runs, marked non-completed DAG nodes failed on error without spinner, and preserved completed stages across resume runs via...
 - Commit 5fdd532: Fix Ubuntu 24.04 titlebar buttons, UTC timing, table pagination, and resume/error DAG states (files: backend/app/api/jobs.py,backend/app/api/standalone.py,backend/app/services/runner.py,backend/app/services/standalone.py,backend/tests/test_standalone.py,desktop/src-tauri/Cargo.lock)
 - Commit 1333c4c: Mark stopped DAG stages failed and center running spinner inner dot (files: backend/app/services/standalone.py,backend/tests/test_standalone.py,frontend/app/components/WorkflowLinkerGraph.vue)
 - Removed PERL5LIB export from oraraksha-linux-start.sh so host /usr/bin/perl never loads Pixi Perl 5.44.0 XS modules. Also verified resources/mapinsights/mapinsights requires GLIBC_2.34 (fails on Ubuntu 20.04 GLIBC_2.31 unless rebuilt for <=2.31 or statically).
@@ -47,6 +45,8 @@ Replace this placeholder with a concise description of what this project does, w
 - Commit a557508: Scrub host R, Java, and Conda env variables in Linux startup script (files: deploy/desktop/oraraksha-linux-start.sh)
 - Bumped rclone CACHE_MAX from 10G to 50G in desktop/src-tauri/src/licensing.rs and added --dir-cache-time 24h, --attr-timeout 1h, --vfs-read-chunk-size 32M, --vfs-read-ahead 128M in desktop/license-core/src/mount.rs
 - TEMPORARY FOR v0.4.0-dev.26 ONLY: Added shiny PRO badge beside Standalone in frontend/app/layouts/default.vue and Pro rclone VFS settings (--vfs-cache-max-size 50G, --vfs-cache-max-age 8760h, --vfs-min-free-space 5G, --dir-cache-time 24h, --attr-timeout 1h, --vfs-read-chunk-size 32M...
+- Commit e516301: Enable Pro rclone VFS caching (50G) and add temporary PRO badge (files: desktop/license-core/src/mount.rs,desktop/src-tauri/src/licensing.rs,frontend/app/layouts/default.vue)
+- Removed Step 3 Workflow Preview DAG from frontend/app/pages/index.vue (moved step (3) badge to Intermediate File Retention); added started_at/finished_at to ProjectSummary in backend/app/api/projects.py and Duration column + live elapsed timer in frontend/app/pages/projects/index.vue
 
 ## Key files
 - `desktop/src-tauri/src/main.rs`
@@ -54,8 +54,8 @@ Replace this placeholder with a concise description of what this project does, w
 - `.github/workflows/release-desktop.yml`
 - `desktop/src-tauri/tauri.conf.json`
 - `deploy/desktop/compose.yml`
-- `desktop/src-tauri/Cargo.lock`
 - `desktop/src-tauri/src/licensing.rs`
+- `desktop/src-tauri/Cargo.lock`
 - `deploy/standalone/compose.yml`
 - `desktop/package.json`
 - `desktop/src-tauri/Cargo.toml`
