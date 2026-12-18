@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import os
 import sys
+import tempfile
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -12,6 +13,19 @@ from typing import Any
 
 import httpx
 import pytest
+
+# Isolate any in-process `app.*` imports from the Docker bind-mounted `./data` dir
+# (which `api-init` chowns to UID 1000, while GitHub Actions `runner` is UID 1001).
+_E2E_CLIENT_TMP = Path(tempfile.gettempdir()) / f"oraraksha-e2e-client-{os.getuid() if hasattr(os, 'getuid') else 'win'}"
+(_E2E_CLIENT_TMP / "db").mkdir(parents=True, exist_ok=True)
+(_E2E_CLIENT_TMP / "projects").mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("DATA_DIR", str(_E2E_CLIENT_TMP))
+os.environ.setdefault("PROJECTS_DIR", str(_E2E_CLIENT_TMP / "projects"))
+_client_db = (_E2E_CLIENT_TMP / "db" / "client.db").resolve().as_posix()
+os.environ.setdefault(
+    "DATABASE_URL",
+    f"sqlite:///{_client_db}" if sys.platform.startswith("win") else f"sqlite:////{_client_db.lstrip('/')}",
+)
 
 # Ensure `backend` and `oraraksha-workflow-core` are importable even without editable install.
 REPO_ROOT = Path(__file__).resolve().parents[2]

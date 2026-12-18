@@ -458,6 +458,9 @@ def test_15_missing_snakemake_binary_finalizes_as_error(monkeypatch: pytest.Monk
             db.commit()
             pid, rid = p.id, r.id
 
+        from app.config import settings
+
+        monkeypatch.setattr(settings, "runner_mode", "local")
         monkeypatch.setattr(runner_mod, "SessionLocal", Session)
         monkeypatch.setattr(
             runner_mod,
@@ -466,7 +469,7 @@ def test_15_missing_snakemake_binary_finalizes_as_error(monkeypatch: pytest.Monk
         )
 
         try:
-            runner_mod.run_project_pipeline(pid, rid, mode="fresh")
+            runner_mod.execute_snakemake_job(pid, rid, mode="fresh")
         except FileNotFoundError:
             # Expected today because Popen is not wrapped; fall through to assert DB state
             pass

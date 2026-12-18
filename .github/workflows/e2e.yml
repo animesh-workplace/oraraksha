@@ -101,13 +101,19 @@ jobs:
         env:
           E2E_API_BASE: http://127.0.0.1:8004/api
           E2E_AUTH_DISABLED: "1"
-        run: pytest -v tests/e2e/test_user_journey.py
+          DATA_DIR: /tmp/oraraksha-e2e-pytest-data
+          DATABASE_URL: sqlite:////tmp/oraraksha-e2e-pytest-data/db/pytest.db
+        run: |
+          mkdir -p /tmp/oraraksha-e2e-pytest-data/db /tmp/oraraksha-e2e-pytest-data/projects
+          pytest -v --tb=short tests/e2e/test_user_journey.py
 
       - name: Run license & quota enforcement E2E tests
         env:
           E2E_API_BASE: http://127.0.0.1:8004/api
           E2E_AUTH_DISABLED: "1"
-        run: pytest -v tests/e2e/test_license_quota.py
+          DATA_DIR: /tmp/oraraksha-e2e-pytest-data
+          DATABASE_URL: sqlite:////tmp/oraraksha-e2e-pytest-data/db/pytest.db
+        run: pytest -v --tb=short tests/e2e/test_license_quota.py
 
       - uses: actions/setup-node@v4
         with:
