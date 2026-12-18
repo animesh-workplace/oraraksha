@@ -10,10 +10,10 @@ on:
   workflow_dispatch:
     inputs:
       include_macos:
-        description: "Also build macOS DMG (kept off until Windows & Linux are verified)"
+        description: "Build universal macOS DMG (Apple Silicon + Intel)"
         type: boolean
         required: false
-        default: false
+        default: true
       channel:
         description: "Target environment for manual dispatch (local or prod)"
         type: choice
@@ -136,17 +136,16 @@ jobs:
       release_body: ${{ needs.prepare-release.outputs.release_body }}
       prerelease: true
 
-  # Wired into the reusable build workflow, switched off by default until Windows & Linux are verified.
   build-macos:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.include_macos }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.include_macos }}
     needs: [prepare-release]
     uses: ./.github/workflows/desktop-build-reusable.yml
     secrets: inherit
     with:
       platform: macos
-      runner: macos-latest
-      bundle_args: "--bundles dmg"
-      oraraksha_env: ${{ inputs.channel || 'local' }}
+      runner: macos-14
+      bundle_args: "--target universal-apple-darwin --bundles dmg"
+      oraraksha_env: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || (contains(github.ref_name, '-dev') && 'local' || 'prod') }}
       oraraksha_tag: ${{ github.ref_name }}
       oraraksha_license_pubkey: ${{ vars.ORARAKSHA_LICENSE_PUBKEY }}
       tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}

@@ -120,17 +120,19 @@ jobs:
           rm -rf "$STAGE"
           ls -lh desktop/src-tauri/bin/
 
-      - name: Download rclone 1.76.0 for macOS
+      - name: Download & combine universal rclone 1.76.0 (arm64 + x86_64) for macOS
         if: inputs.platform == 'macos'
         shell: bash
         run: |
-          mkdir -p desktop/src-tauri/bin
-          ARCH=$(uname -m)
-          if [ "$ARCH" = "arm64" ]; then RCLONE_ARCH="osx-arm64"; else RCLONE_ARCH="osx-amd64"; fi
-          curl -fsSL -o /tmp/rclone.zip "https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-${RCLONE_ARCH}.zip"
-          unzip -j /tmp/rclone.zip "*/rclone" -d desktop/src-tauri/bin
+          mkdir -p desktop/src-tauri/bin /tmp/rclone-arm64 /tmp/rclone-amd64
+          curl -fsSL -o /tmp/rclone-arm64.zip "https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-osx-arm64.zip"
+          curl -fsSL -o /tmp/rclone-amd64.zip "https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-osx-amd64.zip"
+          unzip -j /tmp/rclone-arm64.zip "*/rclone" -d /tmp/rclone-arm64
+          unzip -j /tmp/rclone-amd64.zip "*/rclone" -d /tmp/rclone-amd64
+          lipo -create /tmp/rclone-arm64/rclone /tmp/rclone-amd64/rclone -output desktop/src-tauri/bin/rclone
           chmod +x desktop/src-tauri/bin/rclone
-          rm -f /tmp/rclone.zip
+          file desktop/src-tauri/bin/rclone
+          rm -rf /tmp/rclone-arm64 /tmp/rclone-amd64 /tmp/rclone-arm64.zip /tmp/rclone-amd64.zip
 
       - uses: actions/setup-node@v4
         with:
@@ -138,6 +140,8 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ inputs.platform == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Install desktop CLI dependencies & generate OS icons
         working-directory: desktop
