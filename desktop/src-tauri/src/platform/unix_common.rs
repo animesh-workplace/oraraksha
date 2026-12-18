@@ -140,6 +140,24 @@ pub fn resolve_rclone_bin(app: &AppHandle, _path_env: &str) -> String {
     resolve_bundled_bin(app, "rclone")
 }
 
+fn parse_df_pk_avail_gb(stdout: &str) -> u64 {
+    let Some(line) = stdout.lines().nth(1) else {
+        return 0;
+    };
+    let cols: Vec<&str> = line.split_whitespace().collect();
+    // In POSIX `df -Pk`, the Capacity column ends with `%` (or `-` on pseudo-fs)
+    // and the column immediately before it is always Available 1K blocks, even if
+    // the filesystem name or mount point contains spaces.
+    let cap_idx = cols.iter().position(|c| c.ends_with('%'));
+    let avail_kb = cap_idx
+        .and_then(|i| i.checked_sub(1))
+        .and_then(|i| cols.get(i))
+        .or_else(|| cols.get(3))
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+    avail_kb / (1024 * 1024)
+}
+
 pub fn free_gb_for_path(path: &Path) -> u64 {
     let mut probe = path.to_path_buf();
     while !probe.exists() {
@@ -152,14 +170,11 @@ pub fn free_gb_for_path(path: &Path) -> u64 {
         }
     }
     let out = host_command("df")
-        .args(["-BG", "--output=avail", probe.to_str().unwrap_or("/")])
+        .args(["-Pk", probe.to_str().unwrap_or("/")])
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
         .unwrap_or_default();
-    out.lines()
-        .nth(1)
-        .and_then(|s| s.trim().trim_end_matches('G').parse::<u64>().ok())
-        .unwrap_or(0)
+    parse_df_pk_avail_gb(&out)
 }
 
 pub fn list_drives_and_free_gb() -> Vec<DriveInfo> {
@@ -340,4 +355,35 @@ where
     let timeout_msg = format!("Timed out waiting for {target_url} to respond.");
     emit_step(app, 5, "error", &timeout_msg);
     Err(timeout_msg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_macos_bsd_df_pk_output() {
+        let out = "Filesystem 1024-blocks Used Available Capacity Mounted on\n\
+                   /dev/disk3s5 239412340 114294784 99614720 54% /System/Volumes/Data\n";
+        assert_eq!(parse_df_pk_avail_gb(out), 95);
+    }
+
+    #[test]
+    fn parses_macos_df_pk_with_spaces_in_mountpoint() {
+        let out = "Filesystem 1024-blocks Used Available Capacity Mounted on\n\
+                   /dev/disk4s1 239412340 114294784 99614720 54% /Volumes/Macintosh HD\n";
+        assert_eq!(parse_df_pk_avail_gb(out), 95);
+    }
+
+    #[test]
+    fn parses_linux_gnu_df_pk_output() {
+        let out = "Filesystem 1024-blocks Used Available Capacity Mounted on\n\
+                   /dev/nvme0n1p2 487652312 123456789 339281440 27% /\n";
+        assert_eq!(parse_df_pk_avail_gb(out), 323);
+    }
+
+    #[test]
+    fn free_gb_for_root_is_nonzero_on_host() {
+        assert!(free_gb_for_path(Path::new("/")) > 0);
+    }
 }
