@@ -8,14 +8,22 @@ use crate::{emit_log, emit_step, licensing, oraraksha_home, run_streaming, Drive
 
 use super::{unix_common, PlatformOps};
 
-const PODMAN_PKG_URL: &str =
-    "https://github.com/containers/podman/releases/download/v5.4.2/podman-installer-macos-universal.pkg";
+const PODMAN_PKG_ARM64_URL: &str =
+    "https://github.com/containers/podman/releases/download/v5.4.2/podman-installer-macos-arm64.pkg";
+const PODMAN_PKG_AMD64_URL: &str =
+    "https://github.com/containers/podman/releases/download/v5.4.2/podman-installer-macos-amd64.pkg";
 const DOCKER_COMPOSE_ARM64_URL: &str =
     "https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-darwin-aarch64";
 const DOCKER_COMPOSE_X64_URL: &str =
     "https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-darwin-x86_64";
 
 fn is_apple_silicon() -> bool {
+    // `hw.optional.arm64` returns "1" on Apple Silicon even if invoked under Rosetta.
+    if let Ok(o) = Command::new("/usr/sbin/sysctl").args(["-n", "hw.optional.arm64"]).output() {
+        if String::from_utf8_lossy(&o.stdout).trim() == "1" {
+            return true;
+        }
+    }
     Command::new("/usr/bin/uname")
         .arg("-m")
         .output()
@@ -65,10 +73,15 @@ fn install_podman_macos(app: &AppHandle, root: &Path, path_env: &str) -> Result<
     emit_step(app, 1, "active", "Downloading Podman installer for macOS...");
     let tmp_dir = root.join(".tmp");
     fs::create_dir_all(&tmp_dir).map_err(|e| format!("Failed to create temp dir: {e}"))?;
-    let pkg_path = tmp_dir.join("podman-installer-macos-universal.pkg");
+    let (pkg_url, pkg_name) = if is_apple_silicon() {
+        (PODMAN_PKG_ARM64_URL, "podman-installer-macos-arm64.pkg")
+    } else {
+        (PODMAN_PKG_AMD64_URL, "podman-installer-macos-amd64.pkg")
+    };
+    let pkg_path = tmp_dir.join(pkg_name);
 
     let mut dl = unix_common::host_command("/usr/bin/curl");
-    dl.args(["-fSL", "--retry", "3", "-o", &pkg_path.to_string_lossy(), PODMAN_PKG_URL]);
+    dl.args(["-fSL", "--retry", "3", "-o", &pkg_path.to_string_lossy(), pkg_url]);
     run_streaming(app, dl).map_err(|e| format!("Failed to download Podman installer: {e}"))?;
 
     emit_step(app, 1, "active", "Installing Podman (approve the macOS administrator prompt)...");
@@ -132,6 +145,20 @@ fn start_podman_macos(app: &AppHandle, path_env: &str) -> Result<(), String> {
 
     if unix_common::cmd_ok("podman", &["info"], path_env) {
         return Ok(());
+    }
+
+    // Recover automatically if a prior universal-pkg run created an amd64 VM image on Apple Silicon.
+    if is_apple_silicon() {
+        if let Some(home) = dirs::home_dir() {
+            let wrong_arch = home
+                .join(".local/share/containers/podman/machine/applehv/podman-machine-default-amd64.raw");
+            if wrong_arch.exists() {
+                emit_log(app, "Removing mismatched amd64 Podman VM image on Apple Silicon...");
+                let mut rm = unix_common::host_command("podman");
+                rm.args(["machine", "rm", "-f", "podman-machine-default"]).env("PATH", path_env);
+                let _ = run_streaming(app, rm);
+            }
+        }
     }
 
     if !podman_has_machine(path_env) {
