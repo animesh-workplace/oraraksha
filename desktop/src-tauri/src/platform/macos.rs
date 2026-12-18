@@ -9,7 +9,7 @@ use crate::{emit_log, emit_step, licensing, oraraksha_home, run_streaming, Drive
 use super::{unix_common, PlatformOps};
 
 const PODMAN_PKG_ARM64_URL: &str =
-    "https://github.com/containers/podman/releases/download/v5.4.2/podman-installer-macos-arm64.pkg";
+    "https://github.com/podman-container-tools/podman/releases/download/v6.2.1/podman-installer-macos-arm64.pkg";
 const PODMAN_PKG_AMD64_URL: &str =
     "https://github.com/containers/podman/releases/download/v5.4.2/podman-installer-macos-amd64.pkg";
 const DOCKER_COMPOSE_ARM64_URL: &str =
