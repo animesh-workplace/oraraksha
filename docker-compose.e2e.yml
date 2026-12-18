@@ -31,7 +31,7 @@ services:
       RUSTFS_STS_ACCESS_KEY: "${RUSTFS_STS_ACCESS_KEY:-e2e-rustfs-access}"
       RUSTFS_STS_SECRET_KEY: "${RUSTFS_STS_SECRET_KEY:-e2e-rustfs-secret-key-2026}"
       RUSTFS_BUCKET: "${RUSTFS_BUCKET:-oraraksha-e2e}"
-      ALLOWED_ORIGINS: "http://127.0.0.1:8003,http://127.0.0.1:8006,http://localhost:8003,http://localhost:8006"
+      ALLOWED_ORIGINS: '["http://127.0.0.1:8003","http://127.0.0.1:8006","http://localhost:8003","http://localhost:8006"]'
     depends_on:
       api-init:
         condition: service_completed_successfully
