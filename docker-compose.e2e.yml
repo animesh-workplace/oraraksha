@@ -7,23 +7,16 @@ services:
     image: rustfs/rustfs:1.0.7
     container_name: oraraksha-e2e-rustfs
     profiles: ["full"]
-    command: ["/data"]
     environment:
       RUSTFS_ACCESS_KEY: "${RUSTFS_STS_ACCESS_KEY:-e2e-rustfs-access}"
       RUSTFS_SECRET_KEY: "${RUSTFS_STS_SECRET_KEY:-e2e-rustfs-secret-key-2026}"
-      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_VOLUMES: "/tmp/data"
+      RUSTFS_ADDRESS: "0.0.0.0:9000"
       RUSTFS_CONSOLE_ENABLE: "false"
     ports:
       - "127.0.0.1:9000:9000"
     networks:
       - oraraksha-standalone-net
-    tmpfs:
-      - /data:rw,nosuid,nodev,size=256m
-    healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9000/health || nc -z 127.0.0.1 9000"]
-      interval: 5s
-      timeout: 3s
-      retries: 15
 
   api:
     env_file:
@@ -43,7 +36,7 @@ services:
       api-init:
         condition: service_completed_successfully
       rustfs:
-        condition: service_healthy
+        condition: service_started
 
   worker:
     env_file:
