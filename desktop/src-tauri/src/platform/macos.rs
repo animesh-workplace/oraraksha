@@ -107,7 +107,11 @@ fn podman_vm_resources() -> (u64, u64) {
         .ok()
         .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u64>().ok())
         .unwrap_or(4);
-    let cpus = total_cpus.saturating_sub(2).clamp(2, 6);
+    let cpus = if total_cpus <= 4 {
+        total_cpus.max(2)
+    } else {
+        total_cpus.saturating_sub(2).clamp(4, 6)
+    };
 
     let total_mem_mb = Command::new("/usr/sbin/sysctl")
         .args(["-n", "hw.memsize"])
@@ -216,7 +220,13 @@ impl PlatformOps for MacosPlatform {
             false,
             install_podman_macos,
             start_podman_macos,
-            |_runtime, _root| ("1000".to_string(), "1000".to_string()),
+            |runtime, _root| {
+                if runtime == "podman" {
+                    ("0".to_string(), "0".to_string())
+                } else {
+                    ("1000".to_string(), "1000".to_string())
+                }
+            },
         )
     }
 

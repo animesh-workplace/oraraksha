@@ -95,6 +95,19 @@ pub fn detect_unix_runtime(path_env: &str) -> Option<&'static str> {
     }
 }
 
+fn compose_file_args(res_dir: &Path, runtime: &str) -> Vec<String> {
+    let base = res_dir.join("compose.yml");
+    let mut args = vec!["-f".to_string(), base.to_string_lossy().to_string()];
+    if runtime == "podman" {
+        let podman_overlay = res_dir.join("compose.podman.yml");
+        if podman_overlay.exists() {
+            args.push("-f".to_string());
+            args.push(podman_overlay.to_string_lossy().to_string());
+        }
+    }
+    args
+}
+
 #[allow(dead_code)]
 pub fn stop_unix_containers(app: &AppHandle, os_tag: &str) {
     let Ok(root) = oraraksha_home(app) else { return };
@@ -109,7 +122,9 @@ pub fn stop_unix_containers(app: &AppHandle, os_tag: &str) {
     let res_dir = licensing::unix_mount_point();
     let host_home = dirs::home_dir().unwrap_or_else(|| root.clone());
     let mut cmd = host_command(runtime);
-    cmd.args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "down", "--remove-orphans", "-t", "2"])
+    cmd.arg("compose")
+        .args(compose_file_args(&res, runtime))
+        .args(["down", "--remove-orphans", "-t", "2"])
         .env("PATH", &path_env)
         .env("ORARAKSHA_OS", os_tag)
         .env("ORARAKSHA_IMAGE_TAG", option_env!("ORARAKSHA_TAG").filter(|s| !s.is_empty()).unwrap_or("latest"))
@@ -294,11 +309,7 @@ where
     spawn_license_refresh(app.clone(), root.clone());
 
     emit_step(app, 4, "active", "Pulling & starting OraRaksha services...");
-    let compose_path = app
-        .path()
-        .resource_dir()
-        .map_err(|e| e.to_string())?
-        .join("compose.yml");
+    let resource_dir = app.path().resource_dir().map_err(|e| e.to_string())?;
 
     let web_port = port_from_env("STANDALONE_PORT", 8003);
     let api_port = port_from_env("STANDALONE_API_PORT", 8004);
@@ -317,7 +328,9 @@ where
         .unwrap_or("latest");
     let (container_uid, container_gid) = uid_gid_fn(runtime, &root);
     let mut up = host_command(runtime);
-    up.args(["compose", "-f", compose_path.to_str().unwrap_or("compose.yml"), "up", "-d"])
+    up.arg("compose")
+        .args(compose_file_args(&resource_dir, runtime))
+        .args(["up", "-d"])
         .env("PATH", &path_env)
         .env("ORARAKSHA_OS", os_tag)
         .env("ORARAKSHA_IMAGE_TAG", image_tag)

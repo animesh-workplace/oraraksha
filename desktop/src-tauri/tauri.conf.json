@@ -39,7 +39,8 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../../deploy/desktop/compose.yml": "compose.yml"
+      "../../deploy/desktop/compose.yml": "compose.yml",
+      "../../deploy/desktop/compose.podman.yml": "compose.podman.yml"
     },
     "windows": {
       "nsis": {

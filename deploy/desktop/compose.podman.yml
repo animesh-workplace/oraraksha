@@ -1,0 +1,9 @@
+# Desktop Podman overlay (used automatically when Podman is selected over Docker).
+# In rootless Podman (including macOS Podman Machine over virtiofs), container UID 0:0
+# maps directly to the unprivileged VM/host user so bind-mounted /app/data is writable
+# without UID/GID permission errors regardless of host UID (501 on macOS, 1000+ on Linux).
+services:
+  api:
+    user: "0:0"
+  worker:
+    user: "0:0"
