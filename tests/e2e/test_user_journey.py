@@ -188,6 +188,10 @@ def test_07_samplesheet_mismatch_returns_200_then_ok(
     assert r_ok.json()["samplesheet_state"] == "ok"
 
 
+@pytest.mark.skipif(
+    sys.platform.startswith("win"),
+    reason="verify_and_stage_inputs maps C:\\ -> /mnt/c for WSL2 backend; native Windows uvicorn has no /mnt/c",
+)
 def test_08_verify_valid_sheet_and_bed(
     api_client: httpx.Client,
     project_factory,
@@ -397,33 +401,36 @@ def test_14_stale_upload_ttl_cleanup() -> None:
         part.write_bytes(b"orphaned-data")
 
         engine = create_engine(f"sqlite:///{Path(tmp) / 'ttl.db'}")
-        Base.metadata.create_all(engine)
-        Session = sessionmaker(bind=engine)
-        with Session() as db:
-            u = User(username="u1", password_hash="x", role="researcher", is_active=True)
-            db.add(u)
-            db.flush()
-            p = Project(user_id=u.id, name="p1", analysis_mode="somatic_paired", directory=str(proj_dir))
-            db.add(p)
-            db.flush()
-            sess = UploadSession(
-                id="expired_sess",
-                project_id=p.id,
-                filename="a.fastq.gz",
-                total_size=100,
-                chunk_size=100,
-                received_chunks=[],
-                status="active",
-                created_at=datetime.now(timezone.utc) - timedelta(hours=48),
-            )
-            db.add(sess)
-            db.commit()
+        try:
+            Base.metadata.create_all(engine)
+            Session = sessionmaker(bind=engine)
+            with Session() as db:
+                u = User(username="u1", password_hash="x", role="researcher", is_active=True)
+                db.add(u)
+                db.flush()
+                p = Project(user_id=u.id, name="p1", analysis_mode="somatic_paired", directory=str(proj_dir))
+                db.add(p)
+                db.flush()
+                sess = UploadSession(
+                    id="expired_sess",
+                    project_id=p.id,
+                    filename="a.fastq.gz",
+                    total_size=100,
+                    chunk_size=100,
+                    received_chunks=[],
+                    status="active",
+                    created_at=datetime.now(timezone.utc) - timedelta(hours=48),
+                )
+                db.add(sess)
+                db.commit()
 
-            cleaned = cleanup_stale_uploads(db, ttl_hours=24)
-            assert cleaned == 1
-            db.refresh(sess)
-            assert sess.status == "aborted"
-            assert not part.exists()
+                cleaned = cleanup_stale_uploads(db, ttl_hours=24)
+                assert cleaned == 1
+                db.refresh(sess)
+                assert sess.status == "aborted"
+                assert not part.exists()
+        finally:
+            engine.dispose()
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Gate xfail runner test to Linux leg")
