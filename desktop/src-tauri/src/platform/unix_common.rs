@@ -20,8 +20,9 @@ pub fn augmented_path(root: &Path) -> String {
     let mut parts = vec![
         extra_bin.to_string_lossy().to_string(),
         pixi_podman_bin.to_string_lossy().to_string(),
-        "/usr/local/bin".to_string(),
+        "/opt/podman/bin".to_string(),
         "/opt/homebrew/bin".to_string(),
+        "/usr/local/bin".to_string(),
     ];
     if !sys_path.is_empty() {
         parts.push(sys_path);
