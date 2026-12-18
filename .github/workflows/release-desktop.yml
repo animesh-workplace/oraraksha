@@ -143,7 +143,7 @@ jobs:
     secrets: inherit
     with:
       platform: macos
-      runner: macos-14
+      runner: macos-latest
       bundle_args: "--target universal-apple-darwin --bundles dmg"
       oraraksha_env: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || (contains(github.ref_name, '-dev') && 'local' || 'prod') }}
       oraraksha_tag: ${{ github.ref_name }}
