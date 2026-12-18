@@ -224,7 +224,7 @@ impl PlatformOps for MacosPlatform {
         (false, false)
     }
 
-    fn shutdown(&self, app: &AppHandle) {
+    fn on_exit(&self, app: &AppHandle) {
         unix_common::stop_unix_containers(app, "macos");
         licensing::unix_unmount();
     }
