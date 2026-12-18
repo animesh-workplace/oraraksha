@@ -363,10 +363,11 @@ def test_12b_websocket_strict_4401_guard_when_auth_enabled(monkeypatch: pytest.M
     from app.main import create_app
 
     monkeypatch.setattr(settings, "auth_disabled", False)
+    monkeypatch.setattr(settings, "api_prefix", "/api")
     app = create_app()
     with TestClient(app) as tc:
         with pytest.raises(WebSocketDisconnect) as exc_info:
-            with tc.websocket_connect(f"{settings.api_prefix}/projects/1/ws") as ws:
+            with tc.websocket_connect("/api/projects/1/ws") as ws:
                 ws.receive_text()
         assert exc_info.value.code == 4401
 

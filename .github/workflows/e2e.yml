@@ -186,6 +186,8 @@ jobs:
           RUNNER_MODE: local
           AUTH_DISABLED: "true"
           API_PREFIX: /api
+          MSYS_NO_PATHCONV: "1"
+          MSYS2_ARG_CONV_EXCL: "*"
           RUSTFS_STS_ACCESS_KEY: ""
           RUSTFS_STS_SECRET_KEY: ""
         run: |
@@ -260,6 +262,7 @@ jobs:
                   raise SystemExit("Backend failed to become healthy on 127.0.0.1:8004/api/health")
 
               test_env = os.environ.copy()
+              test_env["API_PREFIX"] = "/api"
               test_env["DATA_DIR"] = str(data_dir)
               test_env["PROJECTS_DIR"] = str(projects_dir)
               test_env["DATABASE_URL"] = db_url
