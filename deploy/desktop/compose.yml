@@ -121,6 +121,7 @@ services:
 
   web:
     image: ghcr.io/animesh-workplace/oraraksha-web:${ORARAKSHA_IMAGE_TAG:-latest}
+    platform: linux/amd64
     container_name: oraraksha-${ORARAKSHA_OS:-desktop}-app-web
     restart: unless-stopped
     environment:
